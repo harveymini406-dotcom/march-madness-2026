@@ -1,0 +1,1756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2026 March Madness Intelligence Engine</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0f1a;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;min-height:100vh}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:#1a2035}
+::-webkit-scrollbar-thumb{background:#374151;border-radius:3px}
+input,select{outline:none}
+button{cursor:pointer;font-family:inherit}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useMemo} = React;
+
+// ─── TEAM DATABASE ──────────────────────────────────────────────────────────
+// Sources: EvanMiya, T-Rank (BartTorvik), KenPom chart, ESPN bracket, Twitter analysts
+// adjO / adjD from T-Rank; champ/ff/e8/s16/r32 from EvanMiya (injury-adjusted)
+// pubPct = estimated public bracket champion pick % (ESPN pool behavior)
+// lev = champ% - pubPct (positive = underowned relative to model strength)
+// flags: injury/alert/underseeded/fragile
+
+const T = {
+  // ── EAST ──────────────────────────────────────────────────────
+  'Duke':         {s:1,r:'East',  rec:'32-2',conf:'ACC',barthag:.9813,adjO:128.2,adjD:90.8,  champ:19.0,ff:56.1,e8:71.4,s16:88.1,r32:99.6,pub:23,flags:['✅ Best big in CBB: Boozer 15.0 BPR'],star:'C. Boozer (15.0 BPR)',depth:'Elite',sos:30.4},
+  'UConn':        {s:2,r:'East',  rec:'29-5',conf:'BE', barthag:.9516,adjO:123.1,adjD:95.0,  champ:1.7, ff:14.4,e8:42.6,s16:74.0,r32:96.4,pub:4.5,flags:['⚠️ Over-picked — defending champ hangover'],star:'S. Dary Jr. (9.31 BPR)',depth:'Deep',sos:28.5},
+  'Michigan St':  {s:3,r:'East',  rec:'25-7',conf:'B10',barthag:.9438,adjO:122.9,adjD:96.2,  champ:1.4, ff:11.7,e8:34.7,s16:62.7,r32:93.3,pub:1.5,flags:['💡 UNDERSEEDED per EvanMiya'],star:'J. Fears Jr. (11.64 BPR)',depth:'Deep',sos:27.1},
+  'Kansas':       {s:4,r:'East',  rec:'23-10',conf:'B12',barthag:.9276,adjO:117.8,adjD:94.4, champ:0.2, ff:3.7, e8:40.4,s16:55.1,r32:92.4,pub:0.8,flags:[],star:'F. Bidunga (9.81 BPR)',depth:'Solid',sos:26.8},
+  "St. John's":   {s:5,r:'East',  rec:'28-6',conf:'BE', barthag:.9413,adjO:119.8,adjD:94.1,  champ:1.0, ff:8.9, e8:15.7,s16:55.1,r32:85.3,pub:0.9,flags:['💡 UNDERSEEDED – EvanMiya: 69% further advance historically'],star:'Z. Ejiofor (10.13 BPR)',depth:'Solid',sos:25.4},
+  'Louisville':   {s:6,r:'East',  rec:'23-10',conf:'ACC',barthag:.9362,adjO:124.0,adjD:98.2,  champ:0.1, ff:2.2, e8:11.8,s16:27.8,r32:70.6,pub:0.4,flags:['⚠️ Brown HURT – rotation thinned','💡 UNDERSEEDED per EvanMiya'],star:'R. Conwell (6.98 BPR)',depth:'Thinned',sos:24.1},
+  'UCLA':         {s:7,r:'East',  rec:'23-11',conf:'B10',barthag:.9104,adjO:124.6,adjD:101.8, champ:0.0, ff:1.0, e8:7.1, s16:21.0,r32:71.2,pub:0.5,flags:[],star:'D. Darling (6.74 BPR)',depth:'Solid',sos:23.8},
+  'Ohio State':   {s:8,r:'East',  rec:'21-12',conf:'B10',barthag:.9169,adjO:125.2,adjD:101.6, champ:0.1, ff:1.3, e8:3.4, s16:7.9, r32:63.9,pub:0.4,flags:['💡 UNDERSEEDED per EvanMiya'],star:'B. Thornton (10.39 BPR)',depth:'Solid',sos:22.6},
+  'TCU':          {s:9,r:'East',  rec:'22-11',conf:'B12',barthag:.8364,adjO:114.9,adjD:99.7,  champ:0.1, ff:0.4, e8:1.2, s16:3.9, r32:36.1,pub:0.3,flags:[],star:'D. Punch (6.56 BPR)',depth:'Thin',sos:21.5},
+  'UCF':          {s:10,r:'East', rec:'21-11',conf:'B12',barthag:.8113,adjO:120.0,adjD:105.7, champ:0.0, ff:0.1, e8:0.8, s16:4.6, r32:28.8,pub:0.1,flags:[],star:null,depth:'Thin',sos:18.2},
+  'South Florida':{s:11,r:'East', rec:'25-8',conf:'Amer',barthag:.8356,adjO:116.8,adjD:101.4, champ:0.0, ff:0.4, e8:2.9, s16:8.9, r32:29.4,pub:0.1,flags:[],star:'I. Nelson (7.57 BPR)',depth:'Solid',sos:17.1},
+  'Northern Iowa':{s:12,r:'East', rec:'23-12',conf:'MVC',barthag:.7753,adjO:109.8,adjD:98.6,  champ:0.0, ff:0.2, e8:3.9, s16:4.2, r32:14.7,pub:0.1,flags:[],star:null,depth:'Thin',sos:12.4},
+  'Cal Baptist':  {s:13,r:'East', rec:'25-8',conf:'WAC',barthag:.6891,adjO:107.5,adjD:100.3,  champ:0.0, ff:0.0, e8:0.6, s16:0.6, r32:7.6, pub:0.0,flags:[],star:null,depth:'Thin',sos:8.1},
+  'N Dakota St':  {s:14,r:'East', rec:'24-7',conf:'Sum',barthag:.6396,adjO:111.5,adjD:106.0,  champ:0.0, ff:0.0, e8:0.6, s16:0.6, r32:6.7, pub:0.0,flags:[],star:null,depth:'Thin',sos:6.4},
+  'Furman':       {s:15,r:'East', rec:'18-15',conf:'SC', barthag:.49,  adjO:108.0,adjD:109.0,  champ:0.0, ff:0.0, e8:0.0, s16:0.5, r32:3.6, pub:0.0,flags:[],star:null,depth:'Thin',sos:5.1},
+  'Siena':        {s:16,r:'East', rec:'22-12',conf:'MAAC',barthag:.35, adjO:104.0,adjD:111.0, champ:0.0, ff:0.0, e8:0.0, s16:0.0, r32:0.4, pub:0.0,flags:[],star:null,depth:'Thin',sos:3.2},
+
+  // ── WEST ──────────────────────────────────────────────────────
+  'Arizona':      {s:1,r:'West',  rec:'32-2',conf:'B12',barthag:.9776,adjO:126.9,adjD:91.4,  champ:18.0,ff:53.3,e8:74.2,s16:89.8,r32:99.3,pub:13,flags:['✅ Elite 2-way efficiency — balanced FF contender'],star:'B. Burries (8.10 BPR)',depth:'Elite',sos:31.2},
+  'Purdue':       {s:2,r:'West',  rec:'27-8',conf:'B10',barthag:.9635,adjO:133.3,adjD:100.3, champ:4.8, ff:26.0,e8:58.8,s16:84.3,r32:99.7,pub:4,  flags:['💡 #1 Adj Offensive Efficiency in field (133.3)'],star:'B. Smith (11.30 BPR)',depth:'Deep',sos:29.3},
+  'Gonzaga':      {s:3,r:'West',  rec:'30-3',conf:'WCC',barthag:.9445,adjO:120.3,adjD:94.0,  champ:0.9, ff:10.2,e8:30.6,s16:74.4,r32:96.8,pub:2,  flags:['⚠️ Over-picked relative to model (always)'],star:'G. Ike (9.26 BPR)',depth:'Deep',sos:22.1},
+  'Arkansas':     {s:4,r:'West',  rec:'26-8',conf:'SEC',barthag:.9336,adjO:128.0,adjD:101.7, champ:0.4, ff:6.1, e8:16.2,s16:67.0,r32:95.3,pub:0.5,flags:[],star:'D. Acuff Jr. (9.03 BPR)',depth:'Solid',sos:26.4},
+  'Wisconsin':    {s:5,r:'West',  rec:'24-10',conf:'B10',barthag:.9292,adjO:127.2,adjD:101.7, champ:0.1, ff:1.7, e8:5.2, s16:27.7,r32:74.4,pub:0.3,flags:[],star:'N. Winter (6.81 BPR)',depth:'Solid',sos:24.8},
+  'BYU':          {s:6,r:'West',  rec:'23-11',conf:'B12',barthag:.8864,adjO:124.8,adjD:104.4, champ:0.0, ff:0.5, e8:2.8, s16:12.3,r32:48.5,pub:0.3,flags:['🚨 Saunders OUT – major rotation loss','⚠️ @ArkansasQuant: lowest 6-seed win prob in field (54.1%)'],star:'AJ Dybantsa (9.85 BPR)',depth:'Weakened',sos:25.1},
+  'Miami (Fla.)': {s:7,r:'West',  rec:'25-8',conf:'ACC',barthag:.8842,adjO:121.1,adjD:101.5, champ:0.0, ff:0.8, e8:4.5, s16:12.2,r32:66.7,pub:0.2,flags:[],star:'T. Donaldson (7.90 BPR)',depth:'Solid',sos:22.3},
+  'Villanova':    {s:8,r:'West',  rec:'24-8',conf:'BE', barthag:.8800,adjO:119.6,adjD:100.6, champ:0.0, ff:0.2, e8:1.0, s16:3.0, r32:41.6,pub:0.4,flags:['⚠️ Over-picked name brand'],star:'A. Folgueiras (6.31 BPR)',depth:'Thin',sos:21.7},
+  'Utah State':   {s:9,r:'West',  rec:'28-6',conf:'MWC',barthag:.8951,adjO:123.0,adjD:102.1, champ:0.0, ff:0.9, e8:3.0, s16:7.2, r32:58.4,pub:0.2,flags:['💡 Top-28 KenPom — real upset threat'],star:'M. Falsley (7.55 BPR)',depth:'Solid',sos:20.9},
+  'Missouri':     {s:10,r:'West', rec:'20-12',conf:'SEC',barthag:.8512,adjO:120.0,adjD:103.1, champ:0.0, ff:0.1, e8:0.7, s16:3.4, r32:33.3,pub:0.1,flags:[],star:'K. Boswell (7.15 BPR)',depth:'Thin',sos:19.8},
+  'TX/NC St':     {s:11,r:'West', rec:'?',   conf:'FF', barthag:.858, adjO:124.0,adjD:104.0, champ:0.0, ff:0.2, e8:1.5, s16:6.0, r32:26.7,pub:0.1,flags:['🎮 First Four TBD (tonight, NCSU -1.5)','⚠️ @ArkansasQuant: 11-seed with real upset upside vs BYU'],star:null,depth:'TBD',sos:21.0},
+  'High Point':   {s:12,r:'West', rec:'30-4',conf:'BSth',barthag:.6992,adjO:115.7,adjD:107.5, champ:0.0, ff:0.0, e8:0.3, s16:4.2, r32:25.6,pub:0.1,flags:[],star:null,depth:'Thin',sos:9.3},
+  'Hawaii':       {s:13,r:'West', rec:'22-8',conf:'BW', barthag:.6355,adjO:106.9,adjD:101.9, champ:0.0, ff:0.0, e8:0.0, s16:1.2, r32:4.7, pub:0.0,flags:[],star:null,depth:'Thin',sos:7.5},
+  'Kennesaw St':  {s:14,r:'West', rec:'18-13',conf:'ASUN',barthag:.5390,adjO:110.9,adjD:109.4,champ:0.0, ff:0.0, e8:0.4, s16:0.4, r32:3.2, pub:0.0,flags:[],star:null,depth:'Thin',sos:5.8},
+  'Queens':       {s:15,r:'West', rec:'?',   conf:'ASUN',barthag:.40,  adjO:105.0,adjD:112.0, champ:0.0, ff:0.0, e8:0.0, s16:0.3, r32:0.3, pub:0.0,flags:[],star:null,depth:'Thin',sos:4.1},
+  'Long Island':  {s:16,r:'West', rec:'?',   conf:'NEC',barthag:.30,   adjO:100.0,adjD:110.0, champ:0.0, ff:0.0, e8:0.1, s16:0.1, r32:0.7, pub:0.0,flags:[],star:null,depth:'Thin',sos:3.0},
+
+  // ── SOUTH ─────────────────────────────────────────────────────
+  'Florida':      {s:1,r:'South', rec:'26-7',conf:'SEC',barthag:.9731,adjO:126.1,adjD:92.3,  champ:11.2,ff:41.0,e8:66.6,s16:86.7,r32:99.7,pub:10,flags:['⚠️ Weakest 1-seed by KenPom','⚠️ Lost to Vanderbilt in SEC tourney','⚠️ 3-pt shooting woes'],star:'T. Haugh (9.06 BPR)',depth:'Deep',sos:28.7},
+  'Houston':      {s:2,r:'South', rec:'28-6',conf:'B12',barthag:.9708,adjO:125.4,adjD:92.4,  champ:6.7, ff:29.6,e8:54.5,s16:82.2,r32:99.4,pub:9,  flags:['⚠️ Over-picked (@PlusEV: worst title pick in pool context)','🏠 Home court at Toyota Center (FF)'],star:'K. Flemings (9.96 BPR)',depth:'Deep',sos:27.9},
+  'Illinois':     {s:3,r:'South', rec:'24-8',conf:'B10',barthag:.9675,adjO:132.0,adjD:98.3,  champ:2.6, ff:17.4,e8:37.9,s16:85.1,r32:99.1,pub:1.8,flags:['💡 #2 AdjO in field (132.0) — elite offense'],star:'K. Wagler (9.73 BPR)',depth:'Elite',sos:26.8},
+  'Nebraska':     {s:4,r:'South', rec:'26-6',conf:'B10',barthag:.9307,adjO:117.2,adjD:93.5,  champ:0.2, ff:3.5, e8:11.8,s16:43.2,r32:86.9,pub:0.4,flags:[],star:'P. Sandfort (8.15 BPR)',depth:'Solid',sos:24.2},
+  'Vanderbilt':   {s:5,r:'South', rec:'26-8',conf:'SEC',barthag:.9460,adjO:127.5,adjD:99.4,  champ:0.5, ff:5.8, e8:16.3,s16:51.5,r32:85.7,pub:0.3,flags:['💡 UNDERSEEDED – should be 4 (beat FL in SEC tourney)','💡 @EvanMiya: advances 69% further than seed-peers historically'],star:'T. Tanner (9.73 BPR)',depth:'Deep',sos:25.6},
+  'North Carolina':{s:6,r:'South',rec:'24-8',conf:'ACC',barthag:.9027,adjO:121.4,adjD:100.2, champ:0.0, ff:0.1, e8:6.1, s16:38.1,r32:46.6,pub:0.8,flags:['🚨 Wilson OUT – significant loss','⚠️ @ArkansasQuant: VCU 16-1 streak, real upset risk'],star:'H. Veesaar (9.37 BPR)',depth:'Weakened',sos:23.5},
+  "Saint Mary's": {s:7,r:'South', rec:'27-5',conf:'WCC',barthag:.9105,adjO:119.4,adjD:97.6,  champ:0.1, ff:1.2, e8:4.5, s16:13.5,r32:62.7,pub:0.2,flags:[],star:'M. Saint-Supery (7.38 BPR)',depth:'Solid',sos:20.4},
+  'Clemson':      {s:8,r:'South', rec:'24-10',conf:'ACC',barthag:.8918,adjO:116.6,adjD:97.0,  champ:0.0, ff:0.3, e8:1.6, s16:4.8, r32:39.8,pub:0.3,flags:['⚠️ @ArkansasQuant: Iowa +11 KenPom spots — flip this line'],star:'R. Godfrey (6.83 BPR)',depth:'Thin',sos:21.8},
+  'Iowa':         {s:9,r:'South', rec:'21-12',conf:'B10',barthag:.9066,adjO:122.1,adjD:100.2, champ:0.0, ff:0.8, e8:3.4, s16:8.5, r32:60.2,pub:0.2,flags:['💡 +11 KenPom spots over Clemson — genuine upset value'],star:'B. Stirtz (9.32 BPR)',depth:'Solid',sos:22.1},
+  'Texas A&M':    {s:10,r:'South',rec:'21-11',conf:'SEC',barthag:.8719,adjO:119.9,adjD:101.5, champ:0.0, ff:0.2, e8:0.9, s16:4.3, r32:37.3,pub:0.1,flags:[],star:'R. Agee (6.76 BPR)',depth:'Thin',sos:20.9},
+  'VCU':          {s:11,r:'South',rec:'27-7',conf:'A10',barthag:.8414,adjO:119.2,adjD:103.1,  champ:0.0, ff:0.2, e8:1.5, s16:8.7, r32:53.4,pub:0.1,flags:['💡 16-1 streak — @ArkansasQuant: CBS model + KenPom agree','⚠️ UNC missing key piece Wilson'],star:'R. Avila (8.25 BPR)',depth:'Solid',sos:18.3},
+  'McNeese':      {s:12,r:'South',rec:'26-5',conf:'Slnd',barthag:.7649,adjO:113.2,adjD:102.2, champ:0.0, ff:0.0, e8:0.3, s16:3.9, r32:14.3,pub:0.1,flags:['💡 12-over-5 history: @ArkansasQuant flags this matchup'],star:null,depth:'Thin',sos:9.8},
+  'Troy':         {s:13,r:'South',rec:'22-11',conf:'SB', barthag:.5437,adjO:110.7,adjD:109.0, champ:0.0, ff:0.0, e8:0.1, s16:1.4, r32:13.1,pub:0.0,flags:[],star:null,depth:'Thin',sos:7.2},
+  'Penn':         {s:14,r:'South',rec:'17-11',conf:'Ivy',barthag:.5300,adjO:106.6,adjD:105.4,  champ:0.0, ff:0.0, e8:0.0, s16:0.1, r32:0.9, pub:0.0,flags:[],star:null,depth:'Thin',sos:6.1},
+  'Idaho':        {s:15,r:'South',rec:'21-14',conf:'BSky',barthag:.5708,adjO:108.9,adjD:106.2, champ:0.0, ff:0.0, e8:0.0, s16:0.0, r32:0.6, pub:0.0,flags:[],star:null,depth:'Thin',sos:5.4},
+  'LEH/PVAM':     {s:16,r:'South',rec:'?',   conf:'FF', barthag:.20,   adjO:95.0, adjD:112.0, champ:0.0, ff:0.0, e8:0.0, s16:0.0, r32:0.0, pub:0.0,flags:['🎮 First Four (Mar 18, Lehigh -3.5)'],star:null,depth:'TBD',sos:2.0},
+
+  // ── MIDWEST ───────────────────────────────────────────────────
+  'Michigan':     {s:1,r:'Midwest',rec:'31-3',conf:'B10',barthag:.9798,adjO:127.7,adjD:91.1,  champ:26.5,ff:64.2,e8:82.8,s16:92.0,r32:99.7,pub:18,flags:['🚨 L.J. Cason – ACL TORN (183rd turnover rate exposed)','💡 KenPom #1 overall – model still favors despite injury','⚠️ Iowa State #1 TO-forcing team among power conf'],star:'Y. Lendeborg (13.38 BPR)',depth:'Deep despite injury',sos:30.8},
+  'Iowa State':   {s:2,r:'Midwest',rec:'27-7',conf:'B12',barthag:.9655,adjO:123.8,adjD:92.7,  champ:3.2, ff:19.2,e8:53.2,s16:80.2,r32:98.6,pub:2.2,flags:['💡 #1 TO-forcing rate in power conf — exploits Michigan\'s flaw','✅ Joshua Jefferson (10.72 BPR) — elite motor'],star:'J. Jefferson (10.72 BPR)',depth:'Elite',sos:29.1},
+  'Virginia':     {s:3,r:'Midwest',rec:'29-5',conf:'ACC',barthag:.9425,adjO:122.3,adjD:95.9,  champ:0.8, ff:6.7, e8:23.6,s16:55.1,r32:94.9,pub:0.6,flags:['💡 Elite defense (95.9 adjD) — underowned title value'],star:'C. Mallory (8.19 BPR)',depth:'Solid',sos:27.4},
+  'Alabama':      {s:4,r:'Midwest',rec:'23-9',conf:'SEC',barthag:.9343,adjO:129.5,adjD:102.8, champ:0.3, ff:3.9, e8:10.4,s16:64.1,r32:85.9,pub:0.6,flags:['🚨 Holloway REMOVED from campus – significant loss','⚠️ #3 AdjO but defensive liabilities (102.8)'],star:'A. Bradley (8.19 BPR)',depth:'Weakened',sos:26.5},
+  'Texas Tech':   {s:5,r:'Midwest',rec:'22-10',conf:'B12',barthag:.9438,adjO:126.3,adjD:98.8,  champ:0.2, ff:0.9, e8:2.9, s16:24.1,r32:67.0,pub:0.5,flags:['🚨 Toppin OUT – major piece missing','💡 @ArkansasQuant: Akron is +EV play here with multiple TT injuries'],star:'C. Anderson (9.75 BPR)',depth:'Depleted',sos:25.3},
+  'Tennessee':    {s:6,r:'Midwest',rec:'22-11',conf:'SEC',barthag:.9407,adjO:121.5,adjD:95.5,  champ:0.2, ff:3.3, e8:14.9,s16:38.1,r32:76.9,pub:0.4,flags:['💡 UNDERSEEDED per EvanMiya','💡 Gillespie (10.35 BPR) + Ament = strong backcourt'],star:"Ja'Kobi Gillespie (10.35 BPR)",depth:'Solid',sos:24.6},
+  'Kentucky':     {s:7,r:'Midwest',rec:'21-13',conf:'SEC',barthag:.8898,adjO:119.9,adjD:100.0, champ:0.0, ff:0.6, e8:5.0, s16:13.6,r32:61.7,pub:0.7,flags:['⚠️ Over-picked relative to metrics (blue blood name)','⚡ @ArkansasQuant: Santa Clara top-25 KenPom offense – real threat'],star:'M. Odum (6.23 BPR)',depth:'Thin',sos:22.8},
+  'Saint Louis':  {s:8,r:'Midwest',rec:'28-5',conf:'A10',barthag:.8559,adjO:119.5,adjD:102.3, champ:0.0, ff:0.4, e8:1.5, s16:4.0, r32:48.3,pub:0.1,flags:['💡 1.27 Kill Shots/game — EvanMiya: most explosive run team in field'],star:'R. Avila (8.25 BPR)',depth:'Solid',sos:19.2},
+  'Georgia':      {s:9,r:'Midwest',rec:'22-10',conf:'SEC',barthag:.8775,adjO:124.4,adjD:104.8, champ:0.0, ff:0.5, e8:1.8, s16:4.0, r32:51.7,pub:0.2,flags:[],star:'B. Cain (7.06 BPR)',depth:'Thin',sos:20.4},
+  'Santa Clara':  {s:10,r:'Midwest',rec:'26-8',conf:'WCC',barthag:.8949,adjO:125.0,adjD:103.8, champ:0.0, ff:0.2, e8:1.9, s16:6.1, r32:38.3,pub:0.1,flags:['💡 Top-25 KenPom offense (125.0 adjO) — dangerous 10-seed'],star:'A. Graves (7.77 BPR)',depth:'Solid',sos:21.1},
+  'SMU/MIA OH':   {s:11,r:'Midwest',rec:'?',  conf:'FF', barthag:.862, adjO:123.0,adjD:104.0, champ:0.1, ff:0.2, e8:1.4, s16:6.0, r32:24.8,pub:0.1,flags:['🎮 First Four (Mar 18, SMU -6.5)'],star:'B. Miller (7.88 BPR/SMU)',depth:'TBD',sos:20.6},
+  'Akron':        {s:12,r:'Midwest',rec:'29-5',conf:'MAC',barthag:.7724,adjO:117.2,adjD:105.4, champ:0.0, ff:0.0, e8:0.4, s16:6.4, r32:33.0,pub:0.1,flags:['💡 @ArkansasQuant HIGH CONF: multiple TT injuries = +EV upset pick'],star:null,depth:'Thin',sos:12.1},
+  'Hofstra':      {s:13,r:'Midwest',rec:'24-10',conf:'CAA',barthag:.7073,adjO:113.2,adjD:104.9,champ:0.0, ff:0.0, e8:0.2, s16:5.4, r32:14.1,pub:0.0,flags:['💡 UNDERSEEDED per EvanMiya — advances further than 13-seed peers'],star:null,depth:'Thin',sos:10.3},
+  'Wright State': {s:14,r:'Midwest',rec:'23-11',conf:'Horz',barthag:.5857,adjO:112.4,adjD:109.1,champ:0.0, ff:0.0, e8:0.3, s16:0.3, r32:5.1, pub:0.0,flags:[],star:null,depth:'Thin',sos:6.7},
+  'TN State':     {s:15,r:'Midwest',rec:'?',  conf:'OVC', barthag:.35,  adjO:104.0,adjD:112.0, champ:0.0, ff:0.0, e8:0.1, s16:0.1, r32:1.4, pub:0.0,flags:[],star:null,depth:'Thin',sos:3.8},
+  'Howard':       {s:16,r:'Midwest',rec:'?',  conf:'MEAC',barthag:.28,  adjO:100.0,adjD:112.0, champ:0.0, ff:0.0, e8:0.0, s16:0.0, r32:0.1, pub:0.0,flags:['✅ WON First Four 86-83 vs UMBC'],star:null,depth:'Thin',sos:2.5},
+};
+
+// ─── OFFICIAL ESPN BRACKET (R1 matchups per region) ──────────────────────────
+// Order: [1v16, 8v9, 5v12, 4v13, 6v11, 3v14, 7v10, 2v15]
+const BR = {
+  East:    [['Duke','Siena'],['Ohio State','TCU'],["St. John's",'Northern Iowa'],['Kansas','Cal Baptist'],['Louisville','South Florida'],['Michigan St','N Dakota St'],['UCLA','UCF'],['UConn','Furman']],
+  West:    [['Arizona','Long Island'],['Villanova','Utah State'],['Wisconsin','High Point'],['Arkansas','Hawaii'],['BYU','TX/NC St'],['Gonzaga','Kennesaw St'],['Miami (Fla.)','Missouri'],['Purdue','Queens']],
+  South:   [['Florida','LEH/PVAM'],['Clemson','Iowa'],['Vanderbilt','McNeese'],['Nebraska','Troy'],['North Carolina','VCU'],['Illinois','Penn'],["Saint Mary's",'Texas A&M'],['Houston','Idaho']],
+  Midwest: [['Michigan','Howard'],['Saint Louis','Georgia'],['Texas Tech','Akron'],['Alabama','Hofstra'],['Tennessee','SMU/MIA OH'],['Virginia','Wright State'],['Kentucky','Santa Clara'],['Iowa State','TN State']],
+};
+
+// FF bracket: East vs Midwest, West vs South (used in FinalFourView logic)
+
+// ─── DEPTH SCORES (manual, 0–100) ────────────────────────────────────────────
+const DS={'Duke':91,'UConn':74,'Michigan St':76,'Kansas':64,"St. John's":72,'Louisville':52,'UCLA':62,'Ohio State':63,'TCU':48,'UCF':44,'South Florida':58,'Northern Iowa':42,'Cal Baptist':30,'N Dakota St':28,'Furman':25,'Siena':20,'Arizona':86,'Purdue':77,'Gonzaga':73,'Arkansas':72,'Wisconsin':60,'BYU':47,'Miami (Fla.)':63,'Villanova':58,'Utah State':66,'Missouri':48,'TX/NC St':45,'High Point':42,'Hawaii':28,'Kennesaw St':22,'Queens':18,'Long Island':15,'Florida':82,'Houston':84,'Illinois':89,'Nebraska':70,'Vanderbilt':76,'North Carolina':55,"Saint Mary's":62,'Clemson':58,'Iowa':62,'Texas A&M':46,'VCU':61,'McNeese':44,'Troy':28,'Penn':24,'Idaho':22,'LEH/PVAM':15,'Michigan':78,'Iowa State':88,'Virginia':73,'Alabama':46,'Texas Tech':40,'Tennessee':74,'Kentucky':58,'Saint Louis':63,'Georgia':56,'Santa Clara':64,'SMU/MIA OH':45,'Akron':50,'Hofstra':44,'Wright State':28,'TN State':20,'Howard':18};
+Object.keys(DS).forEach(k=>{if(T[k])T[k].ds=DS[k];});
+// Fill any missing ds with a fallback based on depth text
+Object.values(T).forEach(d=>{if(d.ds===undefined)d.ds=d.depth==='Elite'?85:d.depth==='Deep'?75:d.depth==='Solid'?62:d.depth==='Thin'?42:30;});
+
+// ─── POOL STRATEGY DATA ───────────────────────────────────────────────────────
+const POOL_STRATS = {
+  small: {
+    label:'Small Pool (10–25)',
+    icon:'🏠',
+    color:'#22c55e',
+    champion:'Duke',
+    ff:['Duke','Arizona','Houston','Iowa State'],
+    ff_regions:['East','West','South','Midwest'],
+    headline:'Maximize median outcome — go chalk with targeted edges',
+    logic:'In 10–25 entry pools, most participants share the same chalk picks. Edge comes from being slightly more accurate on 5–8 games, not from exotic differentiation. Preserve reliability on late rounds; deploy selective leverage only where the probability gap is clear.',
+    doList:['Duke as champion (highest ceiling team, model-aligned)',
+            'Arizona Final Four (strong efficiency metrics, reasonable ownership)',
+            'Iowa over Clemson (Iowa +11 KenPom spots — positive leverage at low pick cost)',
+            'South Florida over Louisville (Brown injury thins rotation, 11-seed value)',
+            'Vanderbilt Sweet 16 (underseeded, already beat Florida this year)'],
+    dontList:['Gonzaga champion (frequently over-picked relative to model projection)',
+              'Houston champion (negative leverage at current ownership — @PlusEV signal)',
+              'UConn deep run (ownership inflated by brand recognition over current metrics)',
+              'Multiple 12-seed upsets (compounding variance reduces median finish)'],
+  },
+  medium: {
+    label:'Medium Pool (26–100)',
+    icon:'🎯',
+    color:'#3b82f6',
+    champion:'Michigan',
+    ff:['Duke','Arizona','Houston','Michigan'],
+    ff_regions:['East','West','South','Midwest'],
+    headline:'Differentiate at champion — deploy 2–3 leverage upsets',
+    logic:'Medium pools reward being right where others are wrong. Michigan has the highest model title probability (26.5% EvanMiya) at below-market ownership (~18% estimated public) — a clear +8.5% leverage position. Use 2–3 high-EV upset plays in R1/R2 to build early separation.',
+    doList:['Michigan champion (26.5% EvanMiya vs ~18% public — positive leverage despite injury flag)',
+            'Arizona Final Four (model-backed, ownership is moderate)',
+            'VCU over UNC (VCU 16-1 streak + Wilson injury = genuine probability edge)',
+            'Akron over Texas Tech (Toppin OUT, multiple TT injuries — @ArkansasQuant high conviction)',
+            'Iowa over Clemson (Iowa +11 KenPom spots — textbook positive-leverage play)'],
+    dontList:['Duke champion (estimated 22–25% owned — model-public gap is negative)',
+              'Houston champion (ownership exceeds model projection — negative leverage)',
+              'Gonzaga champion (historically over-picked relative to model in this range)'],
+  },
+  large: {
+    label:'Large Pool (101–500)',
+    icon:'⚡',
+    color:'#f97316',
+    champion:'Arizona',
+    ff:['Arizona','Iowa State','Illinois','Duke'],
+    ff_regions:['West','Midwest','South','East'],
+    headline:'Build asymmetric upside — differentiate at multiple deep slots',
+    logic:'Large pools require differentiation at the champion and multiple Final Four slots. Arizona offers +5% leverage (18% model, ~13% public) with a strong efficiency profile. Illinois and Iowa State as FF picks are low-owned relative to their model probability, generating meaningful first-place separation.',
+    doList:['Arizona champion (+5% leverage, elite two-way efficiency, favorable West path)',
+            'Illinois Final Four (2.6% model vs ~1.8% owned — elite offensive output, 132.0 AdjO)',
+            'Iowa State Final Four (favorable E8 vs Michigan — TO dominance + Cason injury)',
+            'Leverage upsets: Akron, VCU, Iowa, Santa Clara — all have positive probability gaps',
+            'Virginia Sweet 16 (underowned, elite defense at 95.9 AdjD, solid path)'],
+    dontList:['Michigan champion (injury risk amplified in high-stakes pick — fragility concerns)',
+              'Duke champion (high ownership suppresses leverage — low uniqueness in large field)',
+              'Houston Final Four (ownership exceeds model probability — negative leverage position)',
+              'McNeese over Vanderbilt (Vanderbilt is underseeded — model says 85.7% advance rate)'],
+  },
+  xlarge: {
+    label:'Very Large Pool (500+)',
+    icon:'🚀',
+    color:'#a855f7',
+    champion:'Illinois',
+    ff:['Duke','Arizona','Iowa State','Illinois'],
+    ff_regions:['East','West','Midwest','South'],
+    headline:'Optimize for first-place equity — accept variance at champion',
+    logic:'In 500+ entry pools, median finish has low payout value. Illinois at 2.6% EvanMiya vs ~1.8% public ownership generates approximately 3–4x first-place equity per unit of probability. Anchor the bracket with Duke/Arizona in other regions and use 4–5 leverage upsets to build early separation from the field.',
+    doList:['Illinois champion (2.6% model, ~1.8% public — high relative leverage, strong offensive floor)',
+            'Duke Final Four (retain one chalk anchor in bracket)',
+            'Arizona Final Four (model-backed, moderate ownership — solid chalk-leverage combo)',
+            'Iowa State Final Four (low-owned path to FF via Michigan E8 upset — high first-place value)',
+            '4–5 upset plays: Akron, VCU, Iowa, Santa Clara, S. Florida'],
+    dontList:['Duke/Michigan/Arizona/Florida as champion (combined ~70% estimated public ownership — minimal uniqueness)',
+              'Houston as champion (ownership exceeds model probability — negative leverage per @PlusEV)',
+              'Conservative bracket structure (insufficient uniqueness to compete for first place in large field)'],
+  },
+};
+
+// ─── UPSET BOARD DATA ─────────────────────────────────────────────────────────
+const UPSETS = [
+  {game:'Iowa (9) vs Clemson (8)',   fav:'Clemson', dog:'Iowa',     dogSeed:9, favSeed:8, truePct:60.2, pubPct:42, lev:+18.2, verdict:'PLAY',  color:'#22c55e', sources:'Iowa +11 KenPom rank over Clemson. EvanMiya: Iowa 60.2% R32 probability. Public likely underweighting Iowa due to seed. Source: @ArkansasQuant, EvanMiya model.',    round:'R1',region:'South'},
+  {game:'VCU (11) vs UNC (6)',       fav:'N Carolina',dog:'VCU',    dogSeed:11,favSeed:6,  truePct:53.4, pubPct:38, lev:+15.4, verdict:'PLAY',  color:'#22c55e', sources:'VCU active 16-1 streak. UNC missing Wilson — key rotation piece. CBS and EvanMiya models converge on positive VCU probability. Source: @ArkansasQuant, CBS model.',round:'R1',region:'South'},
+  {game:'Akron (12) vs Texas Tech (5)',fav:'TX Tech',dog:'Akron',   dogSeed:12,favSeed:5,  truePct:33.0, pubPct:18, lev:+15.0, verdict:'PLAY',  color:'#22c55e', sources:'Texas Tech missing Toppin — significant rotation depletion confirmed. Akron 29-5 record, MAC champion. Historical 12-over-5 rate elevated when favorite has injury flags. Source: @ArkansasQuant.',round:'R1',region:'Midwest'},
+  {game:'Santa Clara (10) vs Kentucky (7)',fav:'Kentucky',dog:'Santa Clara',dogSeed:10,favSeed:7,truePct:38.3,pubPct:25,lev:+13.3,verdict:'PLAY',color:'#22c55e',sources:'Santa Clara top-25 KenPom offense (125.0 AdjO). Kentucky brand-name ownership inflated relative to current metrics. Source: @ArkansasQuant, KenPom rank comparison.',round:'R1',region:'Midwest'},
+  {game:'Iowa State (2) vs Michigan (1)',fav:'Michigan',dog:'Iowa St',dogSeed:2,favSeed:1,  truePct:53.2, pubPct:40, lev:+13.2, verdict:'PLAY',  color:'#22c55e', sources:'Iowa State 53.2% E8 probability per EvanMiya. Michigan 183rd turnover rate exposed by Iowa State — #1 TO-forcing team in power conferences. Source: EvanMiya model, T-Rank.',round:'E8',region:'Midwest'},
+  {game:'Utah State (9) vs Villanova (8)',fav:'Villanova',dog:'Utah St',dogSeed:9,favSeed:8,truePct:58.4,pubPct:48,lev:+10.4,verdict:'PLAY',  color:'#22c55e', sources:'Utah State top-28 KenPom. EvanMiya: Utah State 58.4% R32 probability. Villanova ownership elevated relative to current efficiency metrics. Source: EvanMiya model.',round:'R1',region:'West'},
+  {game:'TX/NC State (11) vs BYU (6)', fav:'BYU',    dog:'TX/NC St',dogSeed:11,favSeed:6,  truePct:45.9, pubPct:37, lev:+8.9,  verdict:'PLAY',  color:'#3b82f6', sources:'BYU lowest 6-seed win probability in field (54.1%) per model. Saunders OUT — confirmed rotation loss. First Four winner carries momentum. Source: @ArkansasQuant, BYU injury report.',round:'R1',region:'West'},
+  {game:'S. Florida (11) vs Louisville (6)',fav:'Louisville',dog:'S Fla',dogSeed:11,favSeed:6,truePct:29.4,pubPct:22,lev:+7.4,verdict:'PLAY',  color:'#22c55e', sources:'Brown hurt at Louisville — rotation thinned. South Florida solid mid-major. Positive leverage at current ownership.',round:'R1',region:'East'},
+  {game:'UCF (10) vs UCLA (7)',         fav:'UCLA',   dog:'UCF',    dogSeed:10,favSeed:7,  truePct:28.8, pubPct:25, lev:+3.8,  verdict:'NEUTRAL',color:'#fbbf24', sources:'EvanMiya: UCF 28.8% R32. UCLA small spread favorite. Leverage gap is modest — below threshold for high-conviction play.',round:'R1',region:'East'},
+  {game:'McNeese (12) vs Vanderbilt (5)',fav:'Vanderbilt',dog:'McNeese',dogSeed:12,favSeed:5,truePct:14.3,pubPct:24,lev:-9.7,verdict:'FADE',  color:'#ef4444', sources:'Trap pick. Vanderbilt is underseeded — should be a 4-seed (beat Florida in SEC tourney). EvanMiya model: Vanderbilt 85.7% R32. McNeese is over-picked relative to true probability.',round:'R1',region:'South'},
+  {game:'Georgia (9) vs Saint Louis (8)',fav:'St Louis',dog:'Georgia',dogSeed:9,favSeed:8,   truePct:51.7, pubPct:44, lev:+7.7,  verdict:'PLAY',  color:'#22c55e', sources:'Saint Louis 1.27 Kill Shots/game. 28-5 record. Georgia slight KenPom edge but SLU momentum.',round:'R1',region:'Midwest'},
+];
+
+// ─── INJURY MONITOR DATA ──────────────────────────────────────────────────────
+// Manual snapshot — verify before relying on for picks
+const INJURIES=[
+  {team:'Michigan',    player:'L.J. Cason',       status:'OUT',          impact:'Star',     effect:'Major — primary ball-handler; 183rd TO rate now fully exposed',        bracketEffect:'–8% title swing (EvanMiya adj.)',source:'Multiple beat reporters',updated:'Mar 17'},
+  {team:'Texas Tech',  player:'JT Toppin',         status:'OUT',          impact:'Starter',  effect:'Major — primary scorer and defensive anchor depleted',                  bracketEffect:'Akron upset probability elevated significantly',source:'NBC Sports / beat reporters',updated:'Mar 17'},
+  {team:'Texas Tech',  player:'Christian Anderson', status:'QUESTIONABLE', impact:'Starter',  effect:'Significant if unavailable — compounds Toppin loss',                    bracketEffect:'TT path to R2 now thin',source:'NBC Sports',updated:'Mar 17'},
+  {team:'North Carolina',player:'Caleb Wilson',       status:'OUT',          impact:'Starter',  effect:'Significant — rotation thinned, VCU upset risk sharply elevated',       bracketEffect:'VCU win probability now 53.4% (EvanMiya)',source:'Multiple beat reporters',updated:'Mar 17'},
+  {team:'Alabama',     player:'Mark Holloway',      status:'REMOVED',      impact:'Star',     effect:'Major — removed from campus entirely, not injury-related',               bracketEffect:'Alabama bracket path substantially weakened',source:'@EvanMiya, beat reporters',updated:'Mar 17'},
+  {team:'BYU',         player:'Richie Saunders',    status:'OUT',          impact:'Starter',  effect:'Significant — BYU now lowest 6-seed win probability in field (54.1%)',  bracketEffect:'TX/NC St upset probability elevated to 45.9%',source:'NBC Sports / @ArkansasQuant',updated:'Mar 17'},
+  {team:'Louisville',  player:'Mikel Brown Jr.',    status:'QUESTIONABLE', impact:'Rotation', effect:'Moderate — rotation depth thinned at guard',                            bracketEffect:'South Florida upset value increases',source:'NBC Sports',updated:'Mar 17'},
+  {team:'Duke',        player:'Caleb Foster',       status:'QUESTIONABLE', impact:'Rotation', effect:'Low — Duke depth absorbs this well',                                    bracketEffect:'Minimal; Duke still heavy favorite',source:'NBC Sports',updated:'Mar 17'},
+  {team:'Duke',        player:'Patrick Ngongba II', status:'QUESTIONABLE', impact:'Rotation', effect:'Low — depth absorbs',                                                   bracketEffect:'Minimal',source:'NBC Sports',updated:'Mar 17'},
+  {team:'Wisconsin',   player:'Nolan Winter',       status:'QUESTIONABLE', impact:'Starter',  effect:'Moderate — key big man, tournament implications if unavailable',         bracketEffect:'Wisconsin path and depth affected',source:'NBC Sports',updated:'Mar 17'},
+];
+
+// ─── UTILITY FUNCTIONS ────────────────────────────────────────────────────────
+const champColor = p => p>=15?'#22c55e':p>=5?'#86efac':p>=2?'#fbbf24':p>=0.3?'#fb923c':'#6b7280';
+const seedColor  = s => s<=3?'#22c55e':s<=6?'#84cc16':s<=9?'#fbbf24':s<=12?'#fb923c':'#6b7280';
+// getLev → always returns a number (champ% − public%). Use .toFixed(1) at call site for display.
+const getLev = name => { const d=T[name]; if(!d) return 0; return d.champ - d.pub; };
+const levColor = l => l>3?'#22c55e':l>0?'#86efac':l>-2?'#fbbf24':'#ef4444';
+const levLabel = l => l>3?'🟢 UNDEROWNED':l>0?'🔵 SLIGHT VALUE':l>-2?'🟡 NEUTRAL':'🔴 OVEROWNED';
+const impliedSeedFn=name=>{const b=T[name]?T[name].barthag:0;if(b>.975)return 1;if(b>.960)return 1.5;if(b>.950)return 2;if(b>.940)return 3;if(b>.930)return 4;if(b>.920)return 4.5;if(b>.910)return 5;if(b>.900)return 6;if(b>.885)return 7;if(b>.870)return 8;if(b>.850)return 9;if(b>.830)return 10;if(b>.800)return 11;if(b>.775)return 12;return 13;};
+const seedGapFn=name=>{const d=T[name];return d?d.s-impliedSeedFn(name):0;};
+const depthTierFn=ds=>ds>=80?'Elite':ds>=65?'Strong':ds>=50?'Solid':ds>=35?'Thin':'Fragile';
+const depthColor=ds=>ds>=80?'#22c55e':ds>=65?'#86efac':ds>=50?'#fbbf24':ds>=35?'#f97316':'#ef4444';
+
+// ─── BRACKET VALIDATION HELPERS ───────────────────────────────────────────────
+// Returns the two teams that are valid candidates for a given picks slot.
+// For R1 the source is the static BR data; for later rounds it is the
+// winner of the immediately preceding pair of upstream slots.
+const _pk=(picks,k)=>picks[k]||null;
+
+function getValidTeamsForSlot(key,picks){
+  if(key.includes('-r1-')){
+    const r=key.split('-r1-')[0];
+    const i=parseInt(key.split('-r1-')[1],10);
+    return BR[r]?BR[r][i]:[null,null];
+  }
+  if(key.includes('-r2-')){
+    const r=key.split('-r2-')[0];
+    const i=parseInt(key.split('-r2-')[1],10);
+    return[_pk(picks,`${r}-r1-${i*2}`),_pk(picks,`${r}-r1-${i*2+1}`)];
+  }
+  if(key.includes('-s16-')){
+    const r=key.split('-s16-')[0];
+    const i=parseInt(key.split('-s16-')[1],10);
+    return[_pk(picks,`${r}-r2-${i*2}`),_pk(picks,`${r}-r2-${i*2+1}`)];
+  }
+  if(key.endsWith('-e8')){
+    const r=key.replace('-e8','');
+    return[_pk(picks,`${r}-s16-0`),_pk(picks,`${r}-s16-1`)];
+  }
+  if(key==='ff-0') return[_pk(picks,'East-e8'),_pk(picks,'Midwest-e8')];
+  if(key==='ff-1') return[_pk(picks,'West-e8'), _pk(picks,'South-e8')];
+  if(key==='champ') return[_pk(picks,'ff-0'),_pk(picks,'ff-1')];
+  return[null,null];
+}
+
+function isValidPick(key,team,picks){
+  if(!team) return true;
+  const[t1,t2]=getValidTeamsForSlot(key,picks);
+  return team===t1||team===t2;
+}
+
+// Walk slots in dependency order (upstream → downstream) so each pruned
+// value is already gone before its dependents are evaluated.
+const _PRUNE_ORDER=(()=>{
+  const REGIONS=['East','West','South','Midwest'];
+  return[
+    ...REGIONS.flatMap(r=>Array.from({length:8},(_,i)=>`${r}-r1-${i}`)),
+    ...REGIONS.flatMap(r=>Array.from({length:4},(_,i)=>`${r}-r2-${i}`)),
+    ...REGIONS.flatMap(r=>Array.from({length:2},(_,i)=>`${r}-s16-${i}`)),
+    ...REGIONS.map(r=>`${r}-e8`),
+    'ff-0','ff-1','champ',
+  ];
+})();
+
+function pruneInvalidPicks(picks){
+  const result={...picks};
+  for(const key of _PRUNE_ORDER){
+    if(result[key]&&!isValidPick(key,result[key],result)) delete result[key];
+  }
+  return result;
+}
+
+// ─── COMPONENTS ───────────────────────────────────────────────────────────────
+
+function SeedBadge({s}){
+  return <span style={{fontSize:9,fontWeight:800,color:seedColor(s),background:seedColor(s)+'22',padding:'1px 5px',borderRadius:4,minWidth:18,display:'inline-block',textAlign:'center'}}>{s}</span>;
+}
+
+const TeamSlot=React.memo(function TeamSlot({name, isWinner, onClick, dimmed}){
+  const d = T[name] || {};
+  const hasFlag = (d.flags||[]).length>0;
+  const flagType = (d.flags||[])[0]||'';
+  const isCrit = flagType.startsWith('🚨');
+  const isGood = flagType.startsWith('✅') || flagType.startsWith('💡');
+  const border = isWinner?'#22c55e':isCrit?'#ef4444':isGood?'#22c55e':'#1e2a3a';
+  const bg = isWinner?'#0d2818':isCrit&&!isWinner?'#1a0a0a':'#0f1923';
+  return(
+    <div onClick={onClick} style={{padding:'5px 8px',borderRadius:6,cursor:onClick?'pointer':'default',
+      background:bg,border:`1px solid ${border}`,transition:'all .12s',
+      opacity:dimmed?0.55:1,display:'flex',alignItems:'center',gap:6}}>
+      {d.s && <SeedBadge s={d.s}/>}
+      <span style={{fontSize:12,fontWeight:isWinner?700:500,color:isWinner?'#4ade80':'#cbd5e1',flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{name}</span>
+      {hasFlag && <span style={{fontSize:9}}>{flagType[0]}</span>}
+      {d.champ>=0.5 && <span style={{fontSize:9,fontWeight:700,color:champColor(d.champ)}}>{d.champ}%</span>}
+      {isWinner && <span style={{fontSize:10,color:'#22c55e'}}>✓</span>}
+    </div>
+  );
+});
+
+const Matchup=React.memo(function Matchup({t1,t2,winner,onPick,featured}){
+  return(
+    <div style={{background:featured?'#0f1923':'#0b0f18',border:`1px solid ${featured?'#2d3f5a':'#1a2035'}`,borderRadius:8,padding:4,display:'flex',flexDirection:'column',gap:2}}>
+      <TeamSlot name={t1||'TBD'} isWinner={winner===t1} onClick={t1?()=>onPick(t1):null} dimmed={winner&&winner!==t1}/>
+      <div style={{height:1,background:'#1a2035',margin:'0 4px'}}/>
+      <TeamSlot name={t2||'TBD'} isWinner={winner===t2} onClick={t2?()=>onPick(t2):null} dimmed={winner&&winner!==t2}/>
+    </div>
+  );
+});
+
+function RegionalBracket({region,picks,makePick}){
+  const pk = key => picks[key]||null;
+  const set = (key,team) => makePick(key,team);
+
+  const rounds=[
+    {key:'r1',lbl:'1st Round',   n:8},
+    {key:'r2',lbl:'2nd Round',  n:4},
+    {key:'s16',lbl:'Sweet 16',  n:2},
+    {key:'e8', lbl:'Elite Eight',n:1},
+  ];
+
+  const getTeams=(round,i)=>{
+    if(round==='r1')  return BR[region][i];
+    if(round==='r2')  return [pk(`${region}-r1-${i*2}`),pk(`${region}-r1-${i*2+1}`)];
+    if(round==='s16') return [pk(`${region}-r2-${i*2}`),pk(`${region}-r2-${i*2+1}`)];
+    if(round==='e8')  return [pk(`${region}-s16-0`),pk(`${region}-s16-1`)];
+    return[null,null];
+  };
+
+  const rColors={East:'#3b82f6',West:'#a855f7',South:'#22c55e',Midwest:'#f97316'};
+  const c=rColors[region];
+  const e8winner=pk(`${region}-e8`);
+
+  return(
+    <div>
+      <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:16}}>
+        <div style={{width:4,height:28,background:c,borderRadius:2}}/>
+        <h2 style={{fontSize:18,fontWeight:800,color:'#fff'}}>{region} Region</h2>
+        {e8winner&&<div style={{marginLeft:8,padding:'4px 12px',background:c+'22',border:`1px solid ${c}`,borderRadius:12,fontSize:12,fontWeight:700,color:c}}>→ {e8winner} to Final Four</div>}
+      </div>
+
+      <div style={{overflowX:'auto'}}>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(4,minmax(180px,1fr))',gap:12,minWidth:720}}>
+          {rounds.map(({key,lbl})=>(
+            <div key={key} style={{textAlign:'center',fontSize:10,fontWeight:700,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,paddingBottom:8,borderBottom:'1px solid #1a2035'}}>{lbl}</div>
+          ))}
+
+          {/* R1 */}
+          <div style={{display:'flex',flexDirection:'column',gap:6}}>
+            {Array.from({length:8},(_,i)=>{
+              const[t1,t2]=getTeams('r1',i);
+              const key=`${region}-r1-${i}`;
+              return<Matchup key={i} t1={t1} t2={t2} winner={pk(key)} onPick={t=>set(key,t)}/>;
+            })}
+          </div>
+
+          {/* R2 */}
+          <div style={{display:'flex',flexDirection:'column',gap:6,paddingTop:36}}>
+            {Array.from({length:4},(_,i)=>{
+              const[t1,t2]=getTeams('r2',i);
+              const key=`${region}-r2-${i}`;
+              return<div key={i} style={{marginTop:i>0?64:0}}><Matchup t1={t1} t2={t2} winner={pk(key)} onPick={t=>set(key,t)}/></div>;
+            })}
+          </div>
+
+          {/* S16 */}
+          <div style={{display:'flex',flexDirection:'column',gap:6,paddingTop:90}}>
+            {Array.from({length:2},(_,i)=>{
+              const[t1,t2]=getTeams('s16',i);
+              const key=`${region}-s16-${i}`;
+              return<div key={i} style={{marginTop:i>0?170:0}}><Matchup t1={t1} t2={t2} winner={pk(key)} onPick={t=>set(key,t)}/></div>;
+            })}
+          </div>
+
+          {/* E8 */}
+          <div style={{paddingTop:200}}>
+            {(()=>{
+              const[t1,t2]=getTeams('e8',0);
+              const key=`${region}-e8`;
+              return<>
+                <Matchup t1={t1} t2={t2} winner={pk(key)} onPick={t=>set(key,t)} featured/>
+                {pk(key)&&<div style={{textAlign:'center',marginTop:10,padding:'8px 12px',background:c+'15',border:`1px solid ${c}`,borderRadius:8}}>
+                  <div style={{fontSize:10,color:c+'99',textTransform:'uppercase',letterSpacing:1}}>Final Four →</div>
+                  <div style={{fontSize:15,fontWeight:700,color:c}}>{pk(key)}</div>
+                </div>}
+              </>;
+            })()}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FinalFourView({picks,makePick}){
+  const pk=key=>picks[key]||null;
+  const set=(key,t)=>makePick(key,t);
+  const champion=pk('champ');
+
+  return(
+    <div>
+      <h2 style={{fontSize:18,fontWeight:800,color:'#fff',marginBottom:20}}>🏆 Final Four & Championship</h2>
+      <div style={{display:'grid',gridTemplateColumns:'1fr auto 1fr',gap:20,alignItems:'start',maxWidth:700}}>
+
+        <div>
+          <div style={{fontSize:11,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8,textAlign:'center'}}>East vs Midwest</div>
+          <Matchup t1={pk('East-e8')} t2={pk('Midwest-e8')} winner={pk('ff-0')} onPick={t=>set('ff-0',t)} featured/>
+        </div>
+
+        <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:12,paddingTop:24}}>
+          <div style={{width:1,height:30,background:'#2d3f5a'}}/>
+          <div style={{fontSize:10,color:'#f97316',textTransform:'uppercase',letterSpacing:2,fontWeight:700,writingMode:'vertical-rl',transform:'rotate(180deg)',padding:'8px 0'}}>Championship</div>
+          <div style={{width:1,height:30,background:'#2d3f5a'}}/>
+        </div>
+
+        <div>
+          <div style={{fontSize:11,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8,textAlign:'center'}}>West vs South</div>
+          <Matchup t1={pk('West-e8')} t2={pk('South-e8')} winner={pk('ff-1')} onPick={t=>set('ff-1',t)} featured/>
+        </div>
+      </div>
+
+      {/* Championship */}
+      <div style={{marginTop:24,maxWidth:360}}>
+        <div style={{fontSize:11,color:'#f97316',textTransform:'uppercase',letterSpacing:2,fontWeight:700,marginBottom:8,textAlign:'center'}}>🏆 Championship Game</div>
+        <Matchup t1={pk('ff-0')} t2={pk('ff-1')} winner={pk('champ')} onPick={t=>set('champ',t)} featured/>
+      </div>
+
+      {champion&&(
+        <div style={{marginTop:20,maxWidth:360,textAlign:'center',padding:'20px 24px',background:'linear-gradient(135deg,#1c0f00,#2d1800)',border:'1px solid #d97706',borderRadius:12}}>
+          <div style={{fontSize:10,color:'#d97706',letterSpacing:3,textTransform:'uppercase'}}>National Champion</div>
+          <div style={{fontSize:36,fontWeight:900,color:'#fde68a',marginTop:4}}>{champion}</div>
+          {T[champion]&&<div style={{fontSize:12,color:'#b45309',marginTop:6}}>{T[champion].rec} · #{T[champion].s} seed · {T[champion].champ}% EvanMiya · {T[champion].pub}% public</div>}
+          {T[champion]&&(()=>{const cl=T[champion].champ-T[champion].pub;return(
+            <div style={{marginTop:8,padding:'4px 12px',background:levColor(cl)+'22',borderRadius:8,display:'inline-block',fontSize:11,fontWeight:700,color:levColor(cl)}}>
+              {levLabel(cl)} · Leverage: {cl>0?'+':''}{cl.toFixed(1)}%
+            </div>
+          );})()}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── STRATEGY VIEW ────────────────────────────────────────────────────────────
+function StrategyView(){
+  const[pool,setPool]=useState('medium');
+  const s=POOL_STRATS[pool];
+
+  return(
+    <div>
+      <h2 style={{fontSize:18,fontWeight:800,color:'#fff',marginBottom:4}}>Pool Strategy Engine</h2>
+      <p style={{fontSize:12,color:'#6b7280',marginBottom:20}}>Optimize for first-place equity, not raw correctness. Based on EvanMiya, T-Rank, leverage math, and pool behavior models.</p>
+
+      {/* Pool Size Toggle */}
+      <div style={{display:'flex',gap:8,marginBottom:24,flexWrap:'wrap'}}>
+        {Object.entries(POOL_STRATS).map(([k,v])=>(
+          <button key={k} onClick={()=>setPool(k)} style={{padding:'10px 18px',borderRadius:24,border:'1px solid',fontWeight:700,fontSize:13,transition:'all .15s',
+            background:pool===k?v.color:'transparent',borderColor:pool===k?v.color:'#2d3f5a',color:pool===k?'#fff':'#6b7280'}}>
+            {v.icon} {v.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Strategy Card */}
+      <div style={{background:'#0f1923',border:`1px solid ${s.color}44`,borderRadius:16,overflow:'hidden',maxWidth:900}}>
+        <div style={{background:`linear-gradient(135deg,${s.color}22,transparent)`,padding:'20px 24px',borderBottom:'1px solid #1a2035'}}>
+          <div style={{fontSize:10,color:s.color,letterSpacing:2,textTransform:'uppercase',marginBottom:6}}>RECOMMENDED STRATEGY</div>
+          <div style={{fontSize:20,fontWeight:800,color:'#fff',marginBottom:6}}>{s.headline}</div>
+          <div style={{fontSize:13,color:'#94a3b8',lineHeight:1.6}}>{s.logic}</div>
+        </div>
+
+        <div style={{padding:'20px 24px',display:'grid',gridTemplateColumns:'1fr 1fr',gap:20}}>
+          {/* Champion */}
+          <div style={{gridColumn:'1/-1'}}>
+            <div style={{fontSize:10,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8}}>Recommended Champion</div>
+            <div style={{display:'flex',alignItems:'center',gap:16,padding:'16px',background:s.color+'11',border:`1px solid ${s.color}44`,borderRadius:10}}>
+              <div style={{fontSize:32,fontWeight:900,color:s.color}}>{s.champion}</div>
+              {T[s.champion]&&<>
+                <div>
+                  <div style={{fontSize:12,color:'#94a3b8'}}>{T[s.champion].rec} · #{T[s.champion].s} seed · {T[s.champion].conf}</div>
+                  <div style={{display:'flex',gap:16,marginTop:4}}>
+                    <span style={{fontSize:12,color:'#22c55e'}}>EvanMiya: {T[s.champion].champ}%</span>
+                    <span style={{fontSize:12,color:'#94a3b8'}}>Public: ~{T[s.champion].pub}%</span>
+                    <span style={{fontSize:12,fontWeight:700,color:levColor(T[s.champion].champ-T[s.champion].pub)}}>Lev: {(T[s.champion].champ-T[s.champion].pub).toFixed(1)}%</span>
+                  </div>
+                  {T[s.champion].star&&<div style={{fontSize:11,color:'#64748b',marginTop:2}}>⭐ {T[s.champion].star}</div>}
+                </div>
+              </>}
+            </div>
+          </div>
+
+          {/* Final Four */}
+          <div>
+            <div style={{fontSize:10,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8}}>Final Four Picks</div>
+            <div style={{display:'flex',flexDirection:'column',gap:6}}>
+              {s.ff.map((tm,i)=>{
+                const d=T[tm]||{};
+                return(
+                  <div key={i} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 12px',background:'#0b0f18',borderRadius:8,border:'1px solid #1a2035'}}>
+                    {d.s&&<SeedBadge s={d.s}/>}
+                    <span style={{fontSize:13,fontWeight:600,color:'#e2e8f0',flex:1}}>{tm}</span>
+                    <span style={{fontSize:10,color:'#4b5563'}}>{s.ff_regions[i]}</span>
+                    {d.champ>=0.5&&<span style={{fontSize:10,fontWeight:700,color:champColor(d.champ)}}>{d.champ}%</span>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Do / Don't */}
+          <div>
+            <div style={{fontSize:10,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8}}>✅ DO Pick These</div>
+            <div style={{display:'flex',flexDirection:'column',gap:5}}>
+              {s.doList.map((x,i)=><div key={i} style={{fontSize:11,color:'#94a3b8',lineHeight:1.4,padding:'6px 10px',background:'#22c55e11',borderRadius:6,borderLeft:'2px solid #22c55e'}}>{x}</div>)}
+            </div>
+            <div style={{fontSize:10,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,margin:'12px 0 8px'}}>❌ DON'T Pick These</div>
+            <div style={{display:'flex',flexDirection:'column',gap:5}}>
+              {s.dontList.map((x,i)=><div key={i} style={{fontSize:11,color:'#94a3b8',lineHeight:1.4,padding:'6px 10px',background:'#ef444411',borderRadius:6,borderLeft:'2px solid #ef4444'}}>{x}</div>)}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── UPSET BOARD ─────────────────────────────────────────────────────────────
+function UpsetView(){
+  const[filter,setFilter]=useState('All');
+  const[poolSize,setPoolSize]=useState('medium');
+  const[entries,setEntries]=useState('1');
+
+  const regions=['All','East','West','South','Midwest'];
+  const poolSizes=[{k:'small',l:'Small (10–25)'},{k:'medium',l:'Medium (26–100)'},{k:'large',l:'Large (101–500)'},{k:'xlarge',l:'XL (500+)'}];
+  const entryOpts=[{k:'1',l:'1 Entry'},{k:'2-5',l:'2–5 Entries'},{k:'6-25',l:'6–25 Entries'}];
+
+  // Context-aware verdict recalculation
+  const ctxVerdict=(u)=>{
+    const lv=u.lev, tp=u.truePct, multi=entries!=='1';
+    if(poolSize==='small'){
+      if(tp>=50&&lv>5) return {v:'PLAY',    note:'Good single-entry play — probability and leverage both positive.',    c:'#22c55e'};
+      if(tp>=40&&lv>8) return {v:'PLAY',    note:'Solid positive leverage with workable probability for small pool.',   c:'#22c55e'};
+      if(lv<0)         return {v:'AVOID',   note:'Negative leverage in small pools — everyone else is picking this.',    c:'#ef4444'};
+      if(tp<30)        return {v:'SKIP',    note:'Too low probability for a single-entry small pool build.',             c:'#f97316'};
+      if(lv>=3)        return {v:'PLAY',    note:'Positive leverage — worth the pick at this pool size.',               c:'#22c55e'};
+                       return {v:'NEUTRAL', note:'Modest edge. Use only if you have a specific reason.',                 c:'#fbbf24'};
+    }
+    if(poolSize==='xlarge'){
+      if(lv>=12)          return {v:'PLAY',      note:'Large-pool play — leverage gap justifies inclusion.',            c:'#22c55e'};
+      if(lv>=6&&multi)    return {v:'PORTFOLIO', note:'Use in 1–2 entries of a multi-bracket portfolio. Not all.',      c:'#3b82f6'};
+      if(lv>=3)           return {v:'PLAY',      note:'Positive leverage — good value in large field.',                c:'#22c55e'};
+      if(lv<0)            return {v:'TRAP',      note:'Public trap — overowned vs true probability in large pools.',    c:'#ef4444'};
+                          return {v:'NEUTRAL',   note:'Marginal leverage. Low priority in 500+ entry builds.',          c:'#fbbf24'};
+    }
+    // medium / large
+    if(lv>=10)          return {v:'PLAY',      note:'Strong leverage play for this pool size.',                        c:'#22c55e'};
+    if(lv>=5)           return {v:'PLAY',      note:'Positive leverage — worth picking.',                             c:'#22c55e'};
+    if(lv>=2&&multi)    return {v:'PORTFOLIO', note:'Portfolio use — modest leverage, vary across entries.',           c:'#3b82f6'};
+    if(lv>=2)           return {v:'PLAY',      note:'Slight positive leverage — usable in medium pools.',             c:'#22c55e'};
+    if(lv<-3)           return {v:'TRAP',      note:'Trap pick — negative leverage at current ownership estimate.',   c:'#ef4444'};
+                        return {v:'NEUTRAL',   note:'Leverage gap is modest. Only use with specific reasoning.',       c:'#fbbf24'};
+  };
+
+  const shown=(filter==='All'?UPSETS:UPSETS.filter(u=>u.region===filter)).map(u=>({...u,...ctxVerdict(u)}));
+  const counts={PLAY:shown.filter(u=>u.v==='PLAY').length, PORTFOLIO:shown.filter(u=>u.v==='PORTFOLIO').length, NEUTRAL:shown.filter(u=>u.v==='NEUTRAL').length, AVOID:shown.filter(u=>u.v==='AVOID'||u.v==='TRAP'||u.v==='SKIP').length};
+
+  return(
+    <div>
+      <h2 style={{fontSize:18,fontWeight:800,color:'#fff',marginBottom:4}}>Upset Intelligence Board</h2>
+      <p style={{fontSize:12,color:'#6b7280',marginBottom:16}}>Leverage = True Win Prob − Public Pick Rate (estimated). Verdicts recalculate based on your pool context.</p>
+
+      {/* Context Controls */}
+      <div style={{background:'#0f1923',border:'1px solid #1a2035',borderRadius:10,padding:'12px 16px',marginBottom:16}}>
+        <div style={{fontSize:9,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,fontWeight:700,marginBottom:10}}>Pool Context — Adjusts Verdict Labels</div>
+        <div style={{display:'flex',gap:20,flexWrap:'wrap'}}>
+          <div>
+            <div style={{fontSize:9,color:'#6b7280',marginBottom:6}}>Pool Size</div>
+            <div style={{display:'flex',gap:4}}>
+              {poolSizes.map(p=>(
+                <button key={p.k} onClick={()=>setPoolSize(p.k)} style={{padding:'5px 11px',borderRadius:14,border:'1px solid',fontSize:10,fontWeight:600,background:poolSize===p.k?'#f97316':'transparent',borderColor:poolSize===p.k?'#f97316':'#2d3f5a',color:poolSize===p.k?'#fff':'#6b7280'}}>{p.l}</button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div style={{fontSize:9,color:'#6b7280',marginBottom:6}}>Number of Entries</div>
+            <div style={{display:'flex',gap:4}}>
+              {entryOpts.map(e=>(
+                <button key={e.k} onClick={()=>setEntries(e.k)} style={{padding:'5px 11px',borderRadius:14,border:'1px solid',fontSize:10,fontWeight:600,background:entries===e.k?'#a855f7':'transparent',borderColor:entries===e.k?'#a855f7':'#2d3f5a',color:entries===e.k?'#fff':'#6b7280'}}>{e.l}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+        {entries!=='1'&&<div style={{marginTop:8,fontSize:9,color:'#a855f7',background:'#a855f722',padding:'4px 10px',borderRadius:6,display:'inline-block'}}>Multi-entry mode: "Portfolio" plays will be highlighted — use across different brackets, not all in one.</div>}
+      </div>
+
+      {/* Verdict summary */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:10,marginBottom:16,maxWidth:700}}>
+        {[
+          {icon:'🟢',label:'PLAY',     desc:'Pick this',          c:'#22c55e', count:counts.PLAY},
+          {icon:'🔵',label:'PORTFOLIO',desc:'Multi-entry only',   c:'#3b82f6', count:counts.PORTFOLIO},
+          {icon:'🟡',label:'NEUTRAL',  desc:'Marginal edge',      c:'#fbbf24', count:counts.NEUTRAL},
+          {icon:'🔴',label:'AVOID',    desc:'Trap or low prob.',  c:'#ef4444', count:counts.AVOID},
+        ].map(b=>(
+          <div key={b.label} style={{background:'#0f1923',border:`1px solid ${b.c}44`,borderRadius:10,padding:'10px 14px'}}>
+            <div style={{fontSize:16,marginBottom:3}}>{b.icon} {b.count}</div>
+            <div style={{fontSize:12,fontWeight:700,color:b.c}}>{b.label}</div>
+            <div style={{fontSize:10,color:'#4b5563'}}>{b.desc}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Region filter */}
+      <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>
+        {regions.map(r=><button key={r} onClick={()=>setFilter(r)} style={{padding:'5px 14px',borderRadius:14,border:'1px solid',fontWeight:600,fontSize:12,background:filter===r?'#f97316':'transparent',borderColor:filter===r?'#f97316':'#2d3f5a',color:filter===r?'#fff':'#6b7280'}}>{r}</button>)}
+      </div>
+
+      {/* Cards */}
+      <div style={{display:'flex',flexDirection:'column',gap:8}}>
+        {shown.map((u,i)=>(
+          <div key={i} style={{background:'#0f1923',border:`1px solid ${u.c}44`,borderRadius:10,padding:'14px 16px'}}>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8,marginBottom:8}}>
+              <div style={{display:'flex',alignItems:'center',gap:10}}>
+                <span style={{fontSize:11,fontWeight:700,color:'#4b5563',background:'#1a2035',padding:'2px 8px',borderRadius:10}}>{u.region} · {u.round}</span>
+                <span style={{fontSize:14,fontWeight:700,color:'#e2e8f0'}}>{u.game}</span>
+              </div>
+              <div style={{display:'flex',gap:12,alignItems:'center'}}>
+                <div style={{textAlign:'right'}}>
+                  <div style={{fontSize:9,color:'#4b5563'}}>True Prob</div>
+                  <div style={{fontSize:13,fontWeight:800,color:'#22c55e'}}>{u.truePct}%</div>
+                </div>
+                <div style={{textAlign:'right'}}>
+                  <div style={{fontSize:9,color:'#4b5563'}}>Public ~</div>
+                  <div style={{fontSize:13,fontWeight:800,color:'#94a3b8'}}>{u.pubPct}%</div>
+                </div>
+                <div style={{textAlign:'right'}}>
+                  <div style={{fontSize:9,color:'#4b5563'}}>Leverage</div>
+                  <div style={{fontSize:13,fontWeight:800,color:levColor(u.lev)}}>{u.lev>0?'+':''}{u.lev}%</div>
+                </div>
+                <div style={{padding:'5px 12px',background:u.c+'22',border:`1px solid ${u.c}`,borderRadius:18,fontSize:11,fontWeight:700,color:u.c,whiteSpace:'nowrap'}}>{u.v}</div>
+              </div>
+            </div>
+            <div style={{fontSize:11,color:'#f97316',fontStyle:'italic',marginBottom:4}}>{u.note}</div>
+            <div style={{fontSize:11,color:'#64748b',lineHeight:1.5,borderTop:'1px solid #1a2035',paddingTop:6}}>{u.sources}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── ANALYTICS TABLE ──────────────────────────────────────────────────────────
+function AnalyticsView(){
+  const[sort,setSort]=useState('champ');
+  const[reg,setReg]=useState('All');
+  const[q,setQ]=useState('');
+  const[lens,setLens]=useState('all');
+  const[panelFilter,setPanelFilter]=useState(null);
+  const[expanded,setExpanded]=useState(null);
+
+  const lenses=[
+    {k:'all',    l:'All Teams',      c:'#6b7280'},
+    {k:'under',  l:'💡 Underseeded', c:'#22c55e'},
+    {k:'over',   l:'⚠️ Overseeded',  c:'#f97316'},
+    {k:'deep',   l:'🔬 Depth Leaders',c:'#3b82f6'},
+    {k:'fragile',l:'🚨 Fragile',     c:'#ef4444'},
+    {k:'lev',    l:'📈 Best Leverage',c:'#a855f7'},
+    {k:'title',  l:'🏆 Title Value', c:'#fbbf24'},
+  ];
+
+  const activeLens=panelFilter||lens;
+
+  const applyLens=([n,d])=>{
+    if(activeLens==='all') return true;
+    if(activeLens==='under') return seedGapFn(n)>=1.5;
+    if(activeLens==='over') return seedGapFn(n)<=-1.5;
+    if(activeLens==='deep') return (d.ds||0)>=70;
+    if(activeLens==='fragile') return d.flags.some(f=>f.startsWith('🚨'))||(d.ds||99)<=49;
+    if(activeLens==='lev') return getLev(n)>=3;
+    if(activeLens==='title') return d.champ>=1.0;
+    return true;
+  };
+
+  const getSortVal=([n,d])=>{
+    if(sort==='gap') return seedGapFn(n);
+    if(sort==='ds') return d.ds||0;
+    if(sort==='adjD') return d.adjD;
+    if(sort==='s') return d.s;
+    return d[sort]||0;
+  };
+
+  const list=useMemo(()=>Object.entries(T)
+    .filter(([n,d])=>reg==='All'||d.r===reg)
+    .filter(([n])=>n.toLowerCase().includes(q.toLowerCase()))
+    .filter(applyLens)
+    .sort((a,b)=>sort==='adjD'||sort==='s'?getSortVal(a)-getSortVal(b):getSortVal(b)-getSortVal(a))
+  ,[sort,reg,q,activeLens]); // eslint-disable-line
+
+  // Summary panel data (stable — recomputed only when component mounts; T is static)
+  const underTop=useMemo(()=>Object.entries(T).filter(([n])=>seedGapFn(n)>=1.5).sort(([a],[b])=>seedGapFn(b)-seedGapFn(a)).slice(0,5),[]);
+  const depthTop=useMemo(()=>Object.entries(T).sort(([,a],[,b])=>(b.ds||0)-(a.ds||0)).slice(0,5),[]);
+  const fragileTop=useMemo(()=>Object.entries(T).filter(([,d])=>d.flags.some(f=>f.startsWith('🚨'))||(d.ds||99)<=49).sort(([,a],[,b])=>(a.ds||99)-(b.ds||99)).slice(0,5),[]);
+
+  // Team drawer generators
+  const whyBack=name=>{
+    const d=T[name];if(!d)return'—';
+    const l=getLev(name),g=seedGapFn(name),parts=[];
+    if(l>=3) parts.push(`+${l.toFixed(1)}% leverage vs estimated public`);
+    if(g>=1.5) parts.push(`Underseeded ~${g.toFixed(1)} lines vs power profile`);
+    if((d.ds||0)>=80) parts.push(`Elite depth score (${d.ds}/100)`);
+    if(d.champ>=5) parts.push(`${d.champ}% title probability (EvanMiya)`);
+    if(d.barthag>=.96) parts.push(`BARTHAG ${d.barthag.toFixed(3)} — top power profile`);
+    return parts.length?parts.join(' · '):'Strong chalk — well-supported model performance.';
+  };
+  const whyFade=name=>{
+    const d=T[name];if(!d)return'—';
+    const l=getLev(name),parts=[];
+    if(l<=-2) parts.push(`Overowned — ${Math.abs(l).toFixed(1)}% negative leverage`);
+    if(d.flags.some(f=>f.startsWith('🚨'))) parts.push('Critical injury or availability flag');
+    if((d.ds||99)<=49) parts.push(`Thin rotation (depth ${d.ds}/100)`);
+    if(l<0&&d.pub>8) parts.push('High public ownership relative to model probability');
+    const g=seedGapFn(name);
+    if(g<=-1.5) parts.push(`Overseeded — model profile weaker than committee seed suggests`);
+    return parts.length?parts.join(' · '):'No major flags identified.';
+  };
+  const bestPool=name=>{
+    const l=getLev(name);
+    if(l>=5) return 'Any pool size — strong leverage position';
+    if(l>=2) return 'Medium to large pools';
+    if(l>=-1) return 'Small pools (chalk value, positive model alignment)';
+    return 'Avoid as champion pick in large pools — negative leverage';
+  };
+
+  const sortBtns=[['champ','Champ%'],['ff','FF%'],['e8','E8%'],['barthag','BARTHAG'],['adjO','AdjO↑'],['adjD','AdjD↓'],['ds','Depth↑'],['gap','Gap↑'],['s','Seed↑']];
+
+  const PanelHeader=({color,label,active,onClick})=>(
+    <div style={{padding:'10px 14px',background:color+'11',borderBottom:`1px solid ${color}22`,display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer'}} onClick={onClick}>
+      <div style={{fontSize:11,fontWeight:700,color}}>{label}</div>
+      <div style={{fontSize:9,color:color+'99',background:color+'22',padding:'2px 8px',borderRadius:6}}>{active?'Filtering table ↓':'Click to filter'}</div>
+    </div>
+  );
+
+  return(
+    <div style={{display:'flex',flexDirection:'column',gap:16}}>
+
+      {/* Lens selector */}
+      <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+        {lenses.map(l=>{
+          const active=lens===l.k&&!panelFilter;
+          return(
+            <button key={l.k} onClick={()=>{setLens(l.k);setPanelFilter(null);}} style={{padding:'6px 14px',borderRadius:20,border:'1px solid',fontSize:11,fontWeight:600,transition:'all .12s',background:active?l.c:'transparent',borderColor:active?l.c:'#2d3f5a',color:active?'#fff':'#6b7280'}}>
+              {l.l}
+            </button>
+          );
+        })}
+        {(activeLens!=='all')&&(
+          <span style={{marginLeft:'auto',fontSize:10,color:'#f97316',alignSelf:'center'}}>{list.length} teams · {lenses.find(l=>l.k===activeLens)?.l||'Custom filter'}</span>
+        )}
+      </div>
+
+      {/* 3 Summary Panels */}
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:12}}>
+
+        {/* Underseeded Panel */}
+        <div style={{background:'#0f1923',border:`1px solid ${panelFilter==='under'?'#22c55e':'#22c55e44'}`,borderRadius:12,overflow:'hidden'}}>
+          <PanelHeader color='#22c55e' label='💡 Most Underseeded' active={panelFilter==='under'} onClick={()=>setPanelFilter(panelFilter==='under'?null:'under')}/>
+          {underTop.map(([n,d])=>{
+            const g=seedGapFn(n);
+            return(
+              <div key={n} style={{padding:'7px 14px',borderBottom:'1px solid #0d1220',display:'flex',alignItems:'center',gap:8}}>
+                <SeedBadge s={d.s}/>
+                <span style={{fontSize:11,fontWeight:600,color:'#e2e8f0',flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{n}</span>
+                <span style={{fontSize:10,color:'#22c55e',fontWeight:700,whiteSpace:'nowrap'}}>+{g.toFixed(1)} lines</span>
+                <span style={{fontSize:9,color:'#4b5563',whiteSpace:'nowrap'}}>≈{impliedSeedFn(n).toFixed(0)}-seed power</span>
+              </div>
+            );
+          })}
+          <div style={{padding:'6px 14px',fontSize:9,color:'#374151'}}>Seed gap = actual seed − implied power seed (BARTHAG)</div>
+        </div>
+
+        {/* Depth Leaders Panel */}
+        <div style={{background:'#0f1923',border:`1px solid ${panelFilter==='deep'?'#3b82f6':'#3b82f644'}`,borderRadius:12,overflow:'hidden'}}>
+          <PanelHeader color='#3b82f6' label='🔬 Depth Leaders' active={panelFilter==='deep'} onClick={()=>setPanelFilter(panelFilter==='deep'?null:'deep')}/>
+          {depthTop.map(([n,d])=>(
+            <div key={n} style={{padding:'7px 14px',borderBottom:'1px solid #0d1220',display:'flex',alignItems:'center',gap:8}}>
+              <SeedBadge s={d.s}/>
+              <span style={{fontSize:11,fontWeight:600,color:'#e2e8f0',flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{n}</span>
+              <div style={{width:40,height:5,background:'#1a2035',borderRadius:3,overflow:'hidden'}}>
+                <div style={{height:'100%',background:depthColor(d.ds||0),width:`${d.ds||0}%`,borderRadius:3}}/>
+              </div>
+              <span style={{fontSize:10,fontWeight:700,color:depthColor(d.ds||0),minWidth:22,textAlign:'right'}}>{d.ds||'?'}</span>
+              <span style={{fontSize:9,color:'#4b5563'}}>{depthTierFn(d.ds||0)}</span>
+            </div>
+          ))}
+          <div style={{padding:'6px 14px',fontSize:9,color:'#374151'}}>Depth score 0–100. Manual rating: rotation stability, creator redundancy, bench drop-off.</div>
+        </div>
+
+        {/* Fragile Contenders Panel */}
+        <div style={{background:'#0f1923',border:`1px solid ${panelFilter==='fragile'?'#ef4444':'#ef444444'}`,borderRadius:12,overflow:'hidden'}}>
+          <PanelHeader color='#ef4444' label='🚨 Fragile Contenders' active={panelFilter==='fragile'} onClick={()=>setPanelFilter(panelFilter==='fragile'?null:'fragile')}/>
+          {fragileTop.map(([n,d])=>{
+            const inj=INJURIES.find(i=>i.team===n&&i.status==='OUT');
+            return(
+              <div key={n} style={{padding:'7px 14px',borderBottom:'1px solid #0d1220',display:'flex',alignItems:'center',gap:8}}>
+                <SeedBadge s={d.s}/>
+                <span style={{fontSize:11,fontWeight:600,color:'#e2e8f0',flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{n}</span>
+                <span style={{fontSize:10,fontWeight:700,color:depthColor(d.ds||0)}}>{d.ds||'?'}</span>
+                {inj?<span style={{fontSize:9,color:'#fca5a5',whiteSpace:'nowrap'}}>{inj.player} OUT</span>:<span style={{fontSize:9,color:'#4b5563'}}>{depthTierFn(d.ds||0)}</span>}
+              </div>
+            );
+          })}
+          <div style={{padding:'6px 14px',fontSize:9,color:'#374151'}}>Teams with critical injury flags or depth score ≤ 49.</div>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div style={{background:'#0f1923',borderRadius:12,border:'1px solid #1a2035',overflow:'hidden'}}>
+        <div style={{padding:'10px 14px',borderBottom:'1px solid #1a2035',display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+          <input placeholder="Search team…" value={q} onChange={e=>setQ(e.target.value)} style={{background:'#1a2035',border:'1px solid #2d3f5a',borderRadius:6,padding:'5px 10px',color:'#e2e8f0',fontSize:12,width:130}}/>
+          <select value={reg} onChange={e=>setReg(e.target.value)} style={{background:'#1a2035',border:'1px solid #2d3f5a',borderRadius:6,padding:'5px 10px',color:'#e2e8f0',fontSize:12}}>
+            {['All','East','West','South','Midwest'].map(r=><option key={r}>{r}</option>)}
+          </select>
+          <div style={{display:'flex',gap:4,flexWrap:'wrap'}}>
+            {sortBtns.map(([k,l])=>(
+              <button key={k} onClick={()=>setSort(k)} style={{padding:'4px 9px',borderRadius:12,border:'1px solid',fontSize:10,fontWeight:600,background:sort===k?'#f97316':'transparent',borderColor:sort===k?'#f97316':'#2d3f5a',color:sort===k?'#fff':'#6b7280'}}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div style={{overflowX:'auto'}}>
+          <table style={{width:'100%',borderCollapse:'collapse',fontSize:11}}>
+            <thead>
+              <tr style={{background:'#0d1423'}}>
+                {['#','S','Team','Reg','Rec','BARTHAG','AdjO','AdjD','E8%','FF%','Champ%','~Public','Leverage','Depth Score','Tier','Seed Gap',''].map(h=>(
+                  <th key={h} style={{padding:'7px 8px',textAlign:'left',color:'#4b5563',fontWeight:600,whiteSpace:'nowrap',borderBottom:'1px solid #1a2035',fontSize:10}}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.map(([name,d],i)=>{
+                const leverage=getLev(name);
+                const gap=seedGapFn(name);
+                const ds=d.ds||0;
+                const isExp=expanded===name;
+                return(
+                  <React.Fragment key={name}>
+                    <tr onClick={()=>setExpanded(isExp?null:name)} style={{borderBottom:'1px solid #0b0f18',background:isExp?'#0c1a2e':i%2===0?'#0f1923':'#0d1420',cursor:'pointer'}}>
+                      <td style={{padding:'5px 8px',color:'#374151'}}>{i+1}</td>
+                      <td style={{padding:'5px 8px'}}><SeedBadge s={d.s}/></td>
+                      <td style={{padding:'5px 8px',fontWeight:600,color:isExp?'#60a5fa':'#e2e8f0',whiteSpace:'nowrap'}}>{name}{isExp?'  ▲':'  ▼'}</td>
+                      <td style={{padding:'5px 8px',color:'#4b5563',fontSize:10}}>{d.r}</td>
+                      <td style={{padding:'5px 8px',color:'#6b7280',whiteSpace:'nowrap',fontSize:10}}>{d.rec}</td>
+                      <td style={{padding:'5px 8px'}}><span style={{color:d.barthag>.95?'#22c55e':d.barthag>.90?'#86efac':d.barthag>.85?'#fbbf24':'#6b7280',fontWeight:600}}>{d.barthag.toFixed(3)}</span></td>
+                      <td style={{padding:'5px 8px',color:d.adjO>128?'#22c55e':d.adjO>122?'#86efac':'#94a3b8'}}>{d.adjO.toFixed(1)}</td>
+                      <td style={{padding:'5px 8px',color:d.adjD<93?'#22c55e':d.adjD<97?'#86efac':'#94a3b8'}}>{d.adjD.toFixed(1)}</td>
+                      <td style={{padding:'5px 8px',color:'#64748b'}}>{d.e8.toFixed(1)}%</td>
+                      <td style={{padding:'5px 8px',color:'#64748b'}}>{d.ff.toFixed(1)}%</td>
+                      <td style={{padding:'5px 8px'}}><span style={{fontWeight:700,color:champColor(d.champ)}}>{d.champ.toFixed(1)}%</span></td>
+                      <td style={{padding:'5px 8px',color:'#94a3b8',fontSize:10}}>~{d.pub}%</td>
+                      <td style={{padding:'5px 8px'}}><span style={{fontSize:10,fontWeight:700,color:levColor(leverage),background:levColor(leverage)+'22',padding:'2px 6px',borderRadius:8,whiteSpace:'nowrap'}}>{leverage>0?'+':''}{leverage.toFixed(1)}%</span></td>
+                      <td style={{padding:'5px 8px'}}><span style={{fontSize:10,fontWeight:700,color:depthColor(ds),background:depthColor(ds)+'22',padding:'2px 6px',borderRadius:6}}>{ds}</span></td>
+                      <td style={{padding:'5px 8px'}}><span style={{fontSize:9,color:depthColor(ds),background:depthColor(ds)+'15',padding:'2px 6px',borderRadius:6,whiteSpace:'nowrap'}}>{depthTierFn(ds)}</span></td>
+                      <td style={{padding:'5px 8px'}}>{Math.abs(gap)>=0.5?<span style={{fontSize:10,fontWeight:700,color:gap>=1.5?'#22c55e':gap>=0.5?'#86efac':gap<=-1.5?'#ef4444':'#fbbf24',whiteSpace:'nowrap'}}>{gap>0?'+':''}{gap.toFixed(1)}</span>:<span style={{color:'#374151',fontSize:10}}>—</span>}</td>
+                      <td style={{padding:'5px 8px',color:'#374151',fontSize:9}}>{isExp?'▲ close':'▼'}</td>
+                    </tr>
+                    {isExp&&(
+                      <tr>
+                        <td colSpan={17} style={{background:'#0a1628',borderBottom:'1px solid #1a2035',padding:0}}>
+                          <div style={{padding:'14px 16px',display:'grid',gridTemplateColumns:'1fr 1fr 1fr 1fr',gap:14}}>
+                            {/* Round Probabilities */}
+                            <div>
+                              <div style={{fontSize:9,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8}}>Round Probabilities</div>
+                              {[['R32',d.r32],['Sweet 16',d.s16],['Elite 8',d.e8],['Final Four',d.ff],['Champion',d.champ]].map(([l,v])=>(
+                                <div key={l} style={{display:'flex',alignItems:'center',gap:6,marginBottom:5}}>
+                                  <span style={{fontSize:10,color:'#6b7280',width:62}}>{l}</span>
+                                  <div style={{flex:1,height:4,background:'#1a2035',borderRadius:2,overflow:'hidden'}}>
+                                    <div style={{height:'100%',background:champColor(v),width:`${Math.min(v,100)}%`,borderRadius:2}}/>
+                                  </div>
+                                  <span style={{fontSize:10,fontWeight:600,color:champColor(v),minWidth:36,textAlign:'right'}}>{v.toFixed(1)}%</span>
+                                </div>
+                              ))}
+                              <div style={{marginTop:6,fontSize:9,color:'#374151'}}>Source: EvanMiya injury-adj. snapshot</div>
+                            </div>
+                            {/* Depth */}
+                            <div>
+                              <div style={{fontSize:9,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8}}>Depth Profile</div>
+                              <div style={{fontSize:28,fontWeight:900,color:depthColor(ds),marginBottom:2}}>{ds}<span style={{fontSize:11,fontWeight:400,color:'#4b5563'}}>/100</span></div>
+                              <div style={{fontSize:12,fontWeight:700,color:'#94a3b8',marginBottom:8}}>{depthTierFn(ds)}</div>
+                              {d.star&&<div style={{fontSize:10,color:'#64748b',marginBottom:4}}>⭐ {d.star}</div>}
+                              <div style={{fontSize:10,color:'#4b5563',lineHeight:1.4}}>{d.depth}</div>
+                              {INJURIES.filter(inj=>inj.team===name).map((inj,j)=>(
+                                <div key={j} style={{marginTop:6,fontSize:9,color:inj.status==='OUT'?'#fca5a5':'#fde68a',background:(inj.status==='OUT'?'#ef4444':'#d97706')+'22',padding:'3px 8px',borderRadius:6}}>
+                                  {inj.player}: {inj.status}
+                                </div>
+                              ))}
+                            </div>
+                            {/* Leverage */}
+                            <div>
+                              <div style={{fontSize:9,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8}}>Pool Leverage</div>
+                              <div style={{fontSize:28,fontWeight:900,color:levColor(leverage),marginBottom:2}}>{leverage>0?'+':''}{leverage.toFixed(1)}<span style={{fontSize:11,fontWeight:400,color:'#4b5563'}}>%</span></div>
+                              <div style={{fontSize:11,color:'#6b7280',marginBottom:8}}>{levLabel(leverage)}</div>
+                              <div style={{fontSize:10,color:'#6b7280',marginBottom:3}}>Model: <span style={{color:'#22c55e'}}>{d.champ.toFixed(1)}%</span></div>
+                              <div style={{fontSize:10,color:'#6b7280',marginBottom:3}}>Public est.: <span style={{color:'#94a3b8'}}>~{d.pub}%</span></div>
+                              <div style={{fontSize:10,color:'#6b7280',marginBottom:6}}>Best pool fit: <span style={{color:'#f97316'}}>{bestPool(name)}</span></div>
+                              {Math.abs(gap)>=0.5&&<div style={{fontSize:9,padding:'3px 8px',borderRadius:6,background:gap>0?'#22c55e22':'#ef444422',color:gap>0?'#86efac':'#fca5a5'}}>
+                                {gap>0?`Underseeded ${gap.toFixed(1)} lines — committee undervalued`:  `Overseeded ${Math.abs(gap).toFixed(1)} lines — committee overvalued`}
+                              </div>}
+                            </div>
+                            {/* Why Back / Fade */}
+                            <div>
+                              <div style={{fontSize:9,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:8}}>Quick Assessment</div>
+                              <div style={{fontSize:9,color:'#22c55e',fontWeight:700,marginBottom:3}}>WHY BACK</div>
+                              <div style={{fontSize:10,color:'#6b7280',lineHeight:1.45,marginBottom:10}}>{whyBack(name)}</div>
+                              <div style={{fontSize:9,color:'#ef4444',fontWeight:700,marginBottom:3}}>WHY FADE</div>
+                              <div style={{fontSize:10,color:'#6b7280',lineHeight:1.45}}>{whyFade(name)}</div>
+                            </div>
+                          </div>
+                          {d.flags.length>0&&(
+                            <div style={{padding:'0 16px 10px',display:'flex',flexWrap:'wrap',gap:5}}>
+                              {d.flags.map((f,j)=>(
+                                <span key={j} style={{fontSize:9,color:f.startsWith('🚨')?'#fca5a5':f.startsWith('⚠️')?'#fde68a':f.startsWith('💡')?'#86efac':'#94a3b8',background:(f.startsWith('🚨')?'#ef4444':f.startsWith('⚠️')?'#d97706':f.startsWith('💡')?'#22c55e':'#374151')+'22',padding:'2px 8px',borderRadius:6}}>{f}</span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── BRACKET AUDIT ────────────────────────────────────────────────────────────
+function BracketAudit({picks}){
+  const pk=k=>picks[k]||null;
+  const champion=pk('champ');
+  const ff=['East','West','South','Midwest'].map(r=>pk(`${r}-e8`)).filter(Boolean);
+
+  // Count R1 upsets
+  let r1Upsets=0;
+  ['East','West','South','Midwest'].forEach(region=>{
+    BR[region].forEach(([t1,t2],i)=>{
+      const w=pk(`${region}-r1-${i}`);
+      if(!w) return;
+      const wd=T[w],ld=T[w===t1?t2:t1];
+      if(wd&&ld&&wd.s>ld.s) r1Upsets++;
+    });
+  });
+
+  // Collect injury-flagged teams in picks R2 and deeper (R2, S16, E8, champion)
+  const deepPicks=useMemo(()=>{
+    const s=new Set();
+    ['East','West','South','Midwest'].forEach(r=>{
+      ['r2','s16','e8'].forEach(rd=>{
+        const n=rd==='e8'?1:rd==='s16'?2:4;
+        Array.from({length:n},(_,i)=>{
+          const w=pk(rd==='e8'?`${r}-e8`:`${r}-${rd}-${i}`);
+          if(w) s.add(w);
+        });
+      });
+    });
+    if(champion) s.add(champion);
+    return s;
+  },[picks]); // eslint-disable-line
+  const injuredDeep=useMemo(()=>[...deepPicks].filter(t=>T[t]&&T[t].flags.some(f=>f.startsWith('🚨'))),[deepPicks]);
+
+  // Champion leverage check
+  const champData=champion?T[champion]:null;
+
+  // Midwest fragility — is the path dependent on Michigan surviving?
+  const midwestE8=pk('Midwest-e8');
+  const midwestFragile=midwestE8==='Michigan'&&injuredDeep.includes('Michigan');
+
+  // Total picks made
+  const totalPicks=Object.keys(picks).length;
+
+  if(totalPicks<4) return(
+    <div style={{background:'#0f1923',border:'1px solid #1a2035',borderRadius:12,padding:'20px 24px',marginBottom:20}}>
+      <div style={{fontSize:12,fontWeight:700,color:'#6b7280',marginBottom:4}}>🔍 Bracket Audit</div>
+      <div style={{fontSize:11,color:'#374151'}}>Make picks in the Bracket tab to unlock your personalized audit.</div>
+    </div>
+  );
+
+  // Build audit findings
+  const findings=[];
+
+  // Upsets
+  const upsetTarget=r1Upsets<=2?'low':r1Upsets<=5?'good':r1Upsets<=7?'high':'very high';
+  const upsetColor=r1Upsets<=2?'#fbbf24':r1Upsets<=5?'#22c55e':r1Upsets<=7?'#f97316':'#ef4444';
+  findings.push({
+    label:'R1 Upset Count',
+    value:`${r1Upsets} upsets`,
+    status:upsetTarget==='good'?'ok':upsetTarget==='low'?'warn':'warn',
+    color:upsetColor,
+    note:r1Upsets<=2?'Your bracket is very chalk. Consider 2–3 targeted leverage upsets.'
+        :r1Upsets<=5?'Solid range — 3–5 R1 upsets is the typical winning bracket profile.'
+        :r1Upsets<=7?'Above average chaos. High variance — some will miss.'
+        :'Overloaded with upsets. Compounding variance significantly hurts median finish.',
+  });
+
+  // Champion leverage
+  if(champData){
+    const lv=champData.champ-champData.pub;
+    findings.push({
+      label:'Champion Leverage',
+      value:`${lv>0?'+':''}${lv.toFixed(1)}% (${champion})`,
+      status:lv>3?'ok':lv>0?'warn':'warn',
+      color:levColor(lv),
+      note:lv>3?`${champion} is underowned vs model — good first-place equity.`
+          :lv>0?`${champion} has slight positive leverage. Modest pool advantage.`
+          :`${champion} is overowned relative to model. Negative leverage — low first-place equity in large pools.`,
+    });
+  }
+
+  // Injury-flagged deep picks
+  if(injuredDeep.length>0){
+    findings.push({
+      label:'Injury Risk (R2+)',
+      value:`${injuredDeep.length} flagged team${injuredDeep.length>1?'s':''}`,
+      status:'warn',
+      color:'#ef4444',
+      note:`Critical injury flags on teams you have advancing to R2 or deeper: ${injuredDeep.join(', ')}. Elevated ceiling risk — verify latest status before submitting.`,
+    });
+  }
+
+  // Thin rotation teams advancing deep
+  const thinDeep=[...deepPicks].filter(t=>T[t]&&(T[t].ds||99)<=49&&!(T[t].flags||[]).some(f=>f.startsWith('🚨')));
+  if(thinDeep.length>=2){
+    findings.push({
+      label:'Thin Rotations Deep',
+      value:`${thinDeep.length} thin team${thinDeep.length>1?'s':''}`,
+      status:'warn',
+      color:'#f97316',
+      note:`Teams with depth score ≤ 49 advancing to R2+: ${thinDeep.join(', ')}. Thin rotations compound risk under tournament fatigue and foul pressure.`,
+    });
+  }
+
+  // Midwest fragility
+  if(midwestFragile){
+    findings.push({
+      label:'Midwest Path Fragility',
+      value:'Michigan ACL risk',
+      status:'warn',
+      color:'#ef4444',
+      note:'Your Midwest relies on Michigan surviving to the Elite Eight. With Cason ACL torn, Iowa State (53.2% E8 probability) is the model-favored path.',
+    });
+  }
+
+  // FF completeness
+  if(ff.length<4){
+    findings.push({
+      label:'Bracket Completion',
+      value:`${ff.length}/4 Final Four`,
+      status:'warn',
+      color:'#fbbf24',
+      note:`You have ${ff.length} Final Four team${ff.length!==1?'s':''} picked. Finish all regions to get the full audit.`,
+    });
+  }
+
+  // Uniqueness score estimate
+  const champOwn=champData?champData.pub:50;
+  const uniquenessScore=Math.max(0,Math.min(100,100-champOwn+(r1Upsets*4)));
+  const uniqLabel=uniquenessScore>=60?'High':uniquenessScore>=35?'Moderate':'Low';
+  const uniqColor=uniquenessScore>=60?'#22c55e':uniquenessScore>=35?'#fbbf24':'#ef4444';
+  findings.push({
+    label:'Uniqueness Score',
+    value:`${uniqLabel} (~${Math.round(uniquenessScore)}/100)`,
+    status:uniquenessScore>=60?'ok':'warn',
+    color:uniqColor,
+    note:(uniquenessScore>=60?'Strong differentiation — good first-place upside in large pools.'
+        :uniquenessScore>=35?'Moderate uniqueness — competitive in mid-size pools.'
+        :'Low uniqueness — likely to mirror the median bracket. Increase champion leverage or add selective upsets.')
+        +' Heuristic based on champion ownership estimate + R1 upset count. Does not account for pool scoring format.',
+  });
+
+  const statusIcon=s=>s==='ok'?'✅':'⚠️';
+
+  return(
+    <div style={{background:'#0f1923',border:'1px solid #2d3f5a',borderRadius:12,padding:'16px 20px',marginBottom:20}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12,flexWrap:'wrap',gap:8}}>
+        <div style={{fontSize:10,color:'#f97316',textTransform:'uppercase',letterSpacing:2,fontWeight:700}}>🔍 Bracket Audit — Personalized Analysis</div>
+        <div style={{fontSize:9,color:'#374151',background:'#1a2035',padding:'2px 8px',borderRadius:6}}>Calibrated for standard 1–2–4–8–16–32 scoring. Results may differ in bonus-format pools.</div>
+      </div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',gap:10}}>
+        {findings.map((f,i)=>(
+          <div key={i} style={{background:'#0b0f18',borderRadius:10,padding:'10px 14px',borderLeft:`3px solid ${f.color}`}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:4}}>
+              <span style={{fontSize:10,fontWeight:700,color:'#6b7280',textTransform:'uppercase',letterSpacing:0.5}}>{f.label}</span>
+              <span style={{fontSize:10}}>{statusIcon(f.status)}</span>
+            </div>
+            <div style={{fontSize:14,fontWeight:800,color:f.color,marginBottom:4}}>{f.value}</div>
+            <div style={{fontSize:10,color:'#4b5563',lineHeight:1.45}}>{f.note}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── BRACKET CARD ─────────────────────────────────────────────────────────────
+function CardView({picks}){
+  const pk=k=>picks[k]||null;
+  const champion=pk('champ');
+  const ff=['East','West','South','Midwest'].map(r=>pk(`${r}-e8`)).filter(Boolean);
+
+  const upsets=[];
+  ['East','West','South','Midwest'].forEach(region=>{
+    BR[region].forEach(([t1,t2],i)=>{
+      const winner=pk(`${region}-r1-${i}`);
+      if(!winner) return;
+      const loser=winner===t1?t2:t1;
+      const wd=T[winner],ld=T[loser];
+      if(wd&&ld&&wd.s>ld.s) upsets.push(`${wd.s} ${winner} over ${loser}`);
+    });
+  });
+
+  const injuries=['🚨 Michigan: L.J. Cason ACL torn','⚠️ Texas Tech: Toppin OUT','⚠️ UNC: Wilson OUT','⚠️ Louisville: Brown hurt','⚠️ BYU: Saunders OUT','🚨 Alabama: Holloway removed'];
+
+  if(!champion&&ff.length===0) return(
+    <div>
+      <BracketAudit picks={picks}/>
+      <div style={{textAlign:'center',padding:60,color:'#4b5563'}}>
+        <div style={{fontSize:48,marginBottom:16}}>🏀</div>
+        <div style={{fontSize:16,fontWeight:600,color:'#6b7280',marginBottom:8}}>Your bracket card will generate here</div>
+        <div style={{fontSize:13}}>Head to the Bracket tab and make your picks!</div>
+      </div>
+    </div>
+  );
+
+  return(
+    <div style={{maxWidth:820,margin:'0 auto'}}>
+      <BracketAudit picks={picks}/>
+      <div style={{background:'linear-gradient(135deg,#0f1923,#0b0f18)',border:'1px solid #2d3f5a',borderRadius:16,overflow:'hidden',maxWidth:620,margin:'0 auto'}}>
+
+        {/* Champion */}
+        {champion?(
+          <div style={{background:'linear-gradient(135deg,#1c0d00,#2d1500)',padding:'20px 24px',textAlign:'center',borderBottom:'1px solid #78350f'}}>
+            <div style={{fontSize:10,color:'#d97706',letterSpacing:3,textTransform:'uppercase',marginBottom:4}}>National Champion</div>
+            <div style={{fontSize:38,fontWeight:900,color:'#fde68a',letterSpacing:-1}}>{champion}</div>
+            {T[champion]&&<div style={{fontSize:12,color:'#b45309',marginTop:4}}>{T[champion].rec} · #{T[champion].s} seed · {T[champion].champ}% EvanMiya</div>}
+          </div>
+        ):(
+          <div style={{padding:'16px 24px',textAlign:'center',background:'#0f1923',borderBottom:'1px solid #1a2035'}}>
+            <div style={{fontSize:13,color:'#4b5563'}}>Pick your champion in the Final Four tab</div>
+          </div>
+        )}
+
+        {/* Championship Game */}
+        {pk('ff-0')&&pk('ff-1')&&(
+          <div style={{padding:'12px 24px',borderBottom:'1px solid #1a2035'}}>
+            <div style={{fontSize:10,color:'#4b5563',letterSpacing:1,textTransform:'uppercase',marginBottom:6}}>Championship Game</div>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:12}}>
+              <span style={{fontSize:15,fontWeight:700,color:champion===pk('ff-0')?'#fde68a':'#94a3b8'}}>{pk('ff-0')} ({T[pk('ff-0')]?.s})</span>
+              <span style={{color:'#2d3f5a',fontSize:13}}>vs</span>
+              <span style={{fontSize:15,fontWeight:700,color:champion===pk('ff-1')?'#fde68a':'#94a3b8'}}>{pk('ff-1')} ({T[pk('ff-1')]?.s})</span>
+            </div>
+          </div>
+        )}
+
+        {/* Final Four */}
+        {ff.length>0&&(
+          <div style={{padding:'12px 24px',borderBottom:'1px solid #1a2035'}}>
+            <div style={{fontSize:10,color:'#4b5563',letterSpacing:1,textTransform:'uppercase',marginBottom:8}}>Final Four</div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
+              {['East','West','South','Midwest'].map(r=>{
+                const tm=pk(`${r}-e8`);
+                if(!tm) return null;
+                const d=T[tm]||{};
+                return(
+                  <div key={r} style={{background:'#0b0f18',borderRadius:8,padding:'8px 12px',border:'1px solid #1a2035'}}>
+                    <div style={{fontSize:9,color:'#374151',textTransform:'uppercase',letterSpacing:1}}>{r}</div>
+                    <div style={{fontSize:14,fontWeight:700,color:'#e2e8f0',display:'flex',alignItems:'center',gap:6,marginTop:2}}>
+                      {d.s&&<SeedBadge s={d.s}/>}{tm}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Upsets */}
+        {upsets.length>0&&(
+          <div style={{padding:'12px 24px',borderBottom:'1px solid #1a2035'}}>
+            <div style={{fontSize:10,color:'#4b5563',letterSpacing:1,textTransform:'uppercase',marginBottom:8}}>Your Upset Picks ({upsets.length})</div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:4}}>
+              {upsets.slice(0,8).map((u,i)=><div key={i} style={{fontSize:11,color:'#94a3b8'}}><span style={{color:'#f97316',fontWeight:700}}>★</span> {u}</div>)}
+            </div>
+          </div>
+        )}
+
+        {/* Analysis Notes */}
+        <div style={{padding:'12px 24px',borderBottom:'1px solid #1a2035'}}>
+          <div style={{fontSize:10,color:'#4b5563',letterSpacing:1,textTransform:'uppercase',marginBottom:8}}>Key Intelligence</div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
+            {[
+              {c:'#22c55e',t:'DUKE\'S CEILING',b:'Boozer (15.0 BPR) = best big in CBB. Depth + Scheyer = highest ceiling in field.'},
+              {c:'#ef4444',t:'MICHIGAN\'S FLAW',b:'Cason ACL torn. 183rd turnover rate. Iowa State forces TOs at #1 power-conf rate.'},
+              {c:'#f97316',t:'FLORIDA VULNERABLE',b:'Weakest 1-seed (KenPom). Lost to Vandy in SEC tourney. 3pt shooting woes.'},
+              {c:'#fbbf24',t:'INJURY CARNAGE',b:'Toppin/Wilson/Brown/Saunders OUT. Holloway removed. Field is thinner than seeds suggest.'},
+            ].map((x,i)=>(
+              <div key={i} style={{background:'#0b0f18',borderRadius:6,padding:'8px 10px',borderLeft:`2px solid ${x.c}`}}>
+                <div style={{fontSize:9,fontWeight:700,color:x.c,marginBottom:3}}>{x.t}</div>
+                <div style={{fontSize:10,color:'#4b5563',lineHeight:1.4}}>{x.b}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Injury Report */}
+        <div style={{padding:'12px 24px',borderBottom:'1px solid #1a2035'}}>
+          <div style={{fontSize:10,color:'#ef4444',letterSpacing:1,textTransform:'uppercase',marginBottom:6}}>⚠️ Injury Report</div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:3}}>
+            {injuries.map((x,i)=><div key={i} style={{fontSize:10,color:'#6b7280'}}>{x}</div>)}
+          </div>
+        </div>
+
+        <div style={{padding:'10px 24px',textAlign:'center',fontSize:9,color:'#2d3f5a'}}>
+          KenPom · EvanMiya · T-Rank · DraftKings · @EvanMiya · @ArkansasQuant · @PlusEV · @haslametrics · March 17, 2026
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── DASHBOARD ────────────────────────────────────────────────────────────────
+function DashboardView(){
+  const[injTab,setInjTab]=useState('injuries');
+  const topChamp=useMemo(()=>Object.entries(T).sort(([,a],[,b])=>b.champ-a.champ).slice(0,8),[]);
+  const topLev=useMemo(()=>Object.entries(T).filter(([,d])=>d.champ>=0.5).sort(([,a],[,b])=>(b.champ-b.pub)-(a.champ-a.pub)).slice(0,6),[]);
+  const underseeded=useMemo(()=>Object.entries(T).filter(([,d])=>d.flags.some(f=>f.includes('UNDERSEEDED'))).slice(0,6),[]);
+
+  const statusColor=s=>s==='OUT'?'#ef4444':s==='REMOVED'?'#dc2626':s==='QUESTIONABLE'?'#f97316':'#22c55e';
+  const impactColor=i=>i==='Star'?'#a855f7':i==='Starter'?'#ef4444':i==='Rotation'?'#f97316':'#fbbf24';
+
+  return(
+    <div style={{display:'flex',flexDirection:'column',gap:20}}>
+
+      {/* Data strip */}
+      <div style={{background:'#0b0f18',border:'1px solid #1a2035',borderRadius:10,padding:'10px 16px',display:'flex',flexWrap:'wrap',gap:14,alignItems:'center'}}>
+        <span style={{fontSize:9,color:'#374151',textTransform:'uppercase',letterSpacing:1,fontWeight:700}}>Static Snapshot · Sources &amp; Confidence</span>
+        {[
+          {label:'Model Probs',src:'EvanMiya (injury-adj.)',conf:'HIGH',confColor:'#22c55e',updated:'Snapshot Mar 17'},
+          {label:'Public Pick %',src:'Estimated — ESPN pool history',conf:'EST',confColor:'#fbbf24',updated:'Not live'},
+          {label:'Injuries',src:'NBC Sports + beat reporters',conf:'HIGH',confColor:'#22c55e',updated:'Snapshot Mar 17'},
+          {label:'T-Rank / BARTHAG',src:'BartTorvik.com (uploaded PDF)',conf:'HIGH',confColor:'#22c55e',updated:'Snapshot Mar 16'},
+        ].map((d,i)=>(
+          <div key={i} style={{display:'flex',alignItems:'center',gap:5}}>
+            <span style={{fontSize:10,fontWeight:600,color:'#6b7280'}}>{d.label}:</span>
+            <span style={{fontSize:9,color:'#4b5563'}}>{d.src}</span>
+            <span style={{fontSize:9,fontWeight:700,color:d.confColor,background:d.confColor+'22',padding:'1px 5px',borderRadius:5}}>{d.conf}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Top row: First Four + Title Probs */}
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16}}>
+        {/* First Four */}
+        <div style={{background:'#0f1923',border:'1px solid #1a2035',borderRadius:12,padding:'14px 18px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:12}}>
+            <div style={{fontSize:10,color:'#f97316',textTransform:'uppercase',letterSpacing:2,fontWeight:700}}>First Four</div>
+            <div style={{fontSize:9,color:'#ef4444',background:'#ef444422',border:'1px solid #ef444444',padding:'1px 7px',borderRadius:6,fontWeight:600}}>SNAPSHOT Mar 17 — verify status</div>
+          </div>
+          {[
+            {game:'Howard vs UMBC',   result:'Howard 86, UMBC 83',       status:'final',   region:'Midwest 16'},
+            {game:'NC State vs Texas',result:'NC State wins — advances', status:'final',   region:'West 11'},
+            {game:'SMU vs Miami (OH)',result:'Mar 18 7:15 PM — SMU -6.5', status:'upcoming',region:'Midwest 11'},
+            {game:'Lehigh vs Prairie View',result:'Mar 18 4:40 PM — Lehigh -3.5',status:'upcoming',region:'South 16'},
+          ].map((g,i)=>(
+            <div key={i} style={{background:'#0b0f18',borderRadius:7,padding:'8px 10px',border:`1px solid ${g.status==='final'?'#22c55e33':g.status==='live'?'#f9731633':'#1a2035'}`,marginBottom:6}}>
+              <div style={{fontSize:9,color:'#4b5563',marginBottom:2,textTransform:'uppercase'}}>{g.region}</div>
+              <div style={{fontSize:12,fontWeight:600,color:'#e2e8f0',marginBottom:2}}>{g.game}</div>
+              <div style={{fontSize:11,color:g.status==='final'?'#22c55e':g.status==='live'?'#f97316':'#64748b'}}>{g.result}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Title Probabilities */}
+        <div style={{background:'#0f1923',border:'1px solid #1a2035',borderRadius:12,padding:'14px 18px'}}>
+          <div style={{fontSize:10,color:'#4b5563',textTransform:'uppercase',letterSpacing:1,marginBottom:12}}>Title Probability (EvanMiya · injury-adj.)</div>
+          {topChamp.map(([name,d],i)=>(
+            <div key={name} style={{display:'flex',alignItems:'center',gap:8,marginBottom:7}}>
+              <span style={{fontSize:10,color:'#374151',minWidth:14,textAlign:'right'}}>{i+1}</span>
+              <SeedBadge s={d.s}/>
+              <span style={{fontSize:12,fontWeight:600,color:'#e2e8f0',width:96,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{name}</span>
+              <div style={{flex:1,height:6,background:'#1a2035',borderRadius:3,overflow:'hidden'}}>
+                <div style={{height:'100%',background:champColor(d.champ),width:`${Math.min(d.champ/28*100,100)}%`,borderRadius:3}}/>
+              </div>
+              <span style={{fontSize:11,fontWeight:700,color:champColor(d.champ),minWidth:36,textAlign:'right'}}>{d.champ}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Injury & Risk Monitor */}
+      <div style={{background:'#0f1923',border:'1px solid #1a2035',borderRadius:12,overflow:'hidden'}}>
+        <div style={{background:'#0d1423',padding:'12px 18px',borderBottom:'1px solid #1a2035',display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+          <div style={{fontSize:11,fontWeight:700,color:'#ef4444',textTransform:'uppercase',letterSpacing:1}}>⚠️ Injury &amp; Risk Monitor</div>
+          <div style={{display:'flex',gap:6}}>
+            {[{k:'injuries',l:'🩹 Player Injuries'},{k:'fragility',l:'🔬 Structural Fragility'}].map(t=>(
+              <button key={t.k} onClick={()=>setInjTab(t.k)} style={{padding:'4px 12px',borderRadius:12,border:'1px solid',fontSize:11,fontWeight:600,background:injTab===t.k?'#ef4444':'transparent',borderColor:injTab===t.k?'#ef4444':'#2d3f5a',color:injTab===t.k?'#fff':'#6b7280'}}>{t.l}</button>
+            ))}
+          </div>
+          <div style={{marginLeft:'auto',fontSize:9,color:'#374151',background:'#1a2035',padding:'2px 8px',borderRadius:5}}>SNAPSHOT · NBC Sports + beat reporters · Mar 17</div>
+        </div>
+
+        {injTab==='injuries'&&(
+          <div style={{overflowX:'auto'}}>
+            <table style={{width:'100%',borderCollapse:'collapse',fontSize:11}}>
+              <thead>
+                <tr style={{background:'#0b0f18'}}>
+                  {['Team','Player','Status','Impact Tier','Bracket Effect','Source'].map(h=>(
+                    <th key={h} style={{padding:'7px 12px',textAlign:'left',color:'#4b5563',fontWeight:600,fontSize:10,borderBottom:'1px solid #1a2035',whiteSpace:'nowrap'}}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {INJURIES.map((inj,i)=>(
+                  <tr key={i} style={{borderBottom:'1px solid #0b0f18',background:i%2===0?'#0f1923':'#0d1420'}}>
+                    <td style={{padding:'7px 12px',fontWeight:600,color:'#e2e8f0'}}>{inj.team}</td>
+                    <td style={{padding:'7px 12px',color:'#94a3b8'}}>{inj.player}</td>
+                    <td style={{padding:'7px 12px'}}>
+                      <span style={{fontSize:10,fontWeight:700,color:statusColor(inj.status),background:statusColor(inj.status)+'22',padding:'2px 8px',borderRadius:8}}>{inj.status}</span>
+                    </td>
+                    <td style={{padding:'7px 12px'}}>
+                      <span style={{fontSize:10,fontWeight:600,color:impactColor(inj.impact),background:impactColor(inj.impact)+'22',padding:'2px 8px',borderRadius:8}}>{inj.impact}</span>
+                    </td>
+                    <td style={{padding:'7px 12px',color:'#6b7280',fontSize:10,maxWidth:240}}>{inj.bracketEffect}</td>
+                    <td style={{padding:'7px 12px',color:'#374151',fontSize:9,whiteSpace:'nowrap'}}>{inj.source}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {injTab==='fragility'&&(
+          <div style={{padding:'14px 18px'}}>
+            <div style={{fontSize:11,color:'#6b7280',marginBottom:12}}>Structural fragility is separate from injury. A healthy team can still be fragile due to thin rotation, one-creator offense, or foul-trouble exposure.</div>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',gap:10}}>
+              {Object.entries(T).filter(([,d])=>(d.ds||99)<=55||(d.flags||[]).some(f=>f.startsWith('🚨'))).sort(([,a],[,b])=>(a.ds||99)-(b.ds||99)).slice(0,8).map(([name,d])=>(
+                <div key={name} style={{background:'#0b0f18',borderRadius:10,padding:'10px 12px',border:`1px solid ${depthColor(d.ds||0)}44`}}>
+                  <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:6}}>
+                    <SeedBadge s={d.s}/>
+                    <span style={{fontSize:12,fontWeight:700,color:'#e2e8f0',flex:1}}>{name}</span>
+                    <span style={{fontSize:11,fontWeight:700,color:depthColor(d.ds||0)}}>{d.ds||'?'}/100</span>
+                    <span style={{fontSize:9,color:'#4b5563'}}>{depthTierFn(d.ds||0)}</span>
+                  </div>
+                  <div style={{fontSize:10,color:'#4b5563',lineHeight:1.4,marginBottom:4}}>{d.depth}</div>
+                  {(d.flags||[]).filter(f=>f.startsWith('🚨')||f.startsWith('⚠️')).slice(0,2).map((f,j)=>(
+                    <div key={j} style={{fontSize:9,color:f.startsWith('🚨')?'#fca5a5':'#fde68a',marginTop:3}}>{f}</div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom row: Leverage + Underseeded */}
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16}}>
+        {/* Leverage leaders */}
+        <div style={{background:'#0f1923',border:'1px solid #1a2035',borderRadius:12,padding:'14px 18px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:12,flexWrap:'wrap'}}>
+            <div style={{fontSize:10,color:'#4b5563',textTransform:'uppercase',letterSpacing:1}}>Top Leverage Plays (Model − Public)</div>
+            <div style={{fontSize:9,color:'#fbbf24',background:'#fbbf2422',border:'1px solid #fbbf2444',padding:'1px 7px',borderRadius:6,fontWeight:600}}>Public % estimated</div>
+          </div>
+          {topLev.map(([name,d])=>{
+            const l=d.champ-d.pub;
+            return(
+              <div key={name} style={{display:'flex',alignItems:'center',gap:8,marginBottom:8}}>
+                <SeedBadge s={d.s}/>
+                <span style={{fontSize:12,fontWeight:600,color:'#e2e8f0',flex:1}}>{name}</span>
+                <span style={{fontSize:10,color:'#4b5563'}}>{d.champ}% vs {d.pub}%</span>
+                <span style={{fontSize:11,fontWeight:700,color:levColor(l),background:levColor(l)+'22',padding:'2px 8px',borderRadius:8,whiteSpace:'nowrap'}}>{l>0?'+':''}{l.toFixed(1)}%</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Underseeded */}
+        <div style={{background:'#0f1923',border:'1px solid #22c55e33',borderRadius:12,padding:'14px 18px'}}>
+          <div style={{fontSize:10,color:'#22c55e',textTransform:'uppercase',letterSpacing:1,marginBottom:4}}>💡 Underseeded Teams</div>
+          <div style={{fontSize:10,color:'#4b5563',marginBottom:12}}>@EvanMiya: advance 69% further than seed-peers historically. Seed gap = actual − implied power seed.</div>
+          {underseeded.map(([name,d])=>{
+            const g=seedGapFn(name);
+            return(
+              <div key={name} style={{display:'flex',gap:6,alignItems:'center',marginBottom:8}}>
+                <SeedBadge s={d.s}/>
+                <span style={{fontSize:12,fontWeight:600,color:'#e2e8f0',flex:1}}>{name}</span>
+                {g>=0.5&&<span style={{fontSize:10,color:'#22c55e',fontWeight:700,whiteSpace:'nowrap'}}>+{g.toFixed(1)} lines</span>}
+                <span style={{fontSize:10,color:'#4b5563'}}>E8: {d.e8}%</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── SURVIVOR POOL STRATEGY ───────────────────────────────────────────────────
+function SurvivorView(){
+  const[chapter,setChapter]=useState(null);
+
+  const chapters=[
+    {id:0,icon:'🏗️',color:'#3b82f6',title:'Macro Strategy',sub:'Core Framework',content:[
+      {h:'1. Pool format dictates strategy',b:'Everything starts with pool size, payout structure, and scoring system. In standard scoring (1–2–4–8–16–32), late rounds dominate. Champion and Final Four picks matter far more than first-round picks. Avoid sacrificing high-probability deep runs just to chase early upsets.'},
+      {h:'2. Most people pick too many upsets',b:'Common mistake: overloading on 10–13 seed upsets and forcing Cinderella runs. Early upsets are high-variance and low-impact on winning equity. Missing late-round teams is what kills brackets. Be selective with early upsets — concentrate leverage deeper (Sweet 16 and beyond).'},
+      {h:'3. You don\'t need a crazy bracket to win',b:'Uniqueness comes from combinations, not chaos. Even in large pools, different Final Four combinations are rarely duplicated. Edge comes from: correct champion, unique but realistic title-game combo, and one or two high-leverage teams making a run.'},
+      {h:'4. Leverage = probability vs popularity',b:'Every pick should be evaluated as: How likely is this team to advance? How often will the field pick them? High-value picks = strong teams that are underpicked. Bad picks = weak teams that are trendy.'},
+    ]},
+    {id:1,icon:'🎯',color:'#22c55e',title:'Getting Contrarian',sub:'Where It Actually Matters',content:[
+      {h:'1. Don\'t force contrarianism early',b:'Public bias: overpicks early upsets, overvalues "fun" outcomes. Better leverage is later rounds (Elite 8, Final Four, Champion). Don\'t burn your differentiation budget on Round 1 chaos.'},
+      {h:'2. Use ownership vs probability gaps',b:'Compare model win probability to public pick %. Target teams with higher true odds than ownership. Avoid teams where popularity exceeds actual strength. Key archetypes: underseeded teams, strong teams with low public attention, teams in tough regions that suppress ownership.'},
+      {h:'3. "Free roll" logic',b:'You can benefit from an upset without picking it directly. Fade a favorite from making the Final Four without picking the risky underdog to beat them early. If upset happens → you gain leverage. If not → you don\'t lose early points.'},
+      {h:'4. Title-game leverage trick',b:'In small to mid pools: you don\'t always need a contrarian champion. You can gain edge by putting a low-owned team in the Final Four or title game without forcing them to win it all. This preserves upside without full risk exposure.'},
+    ]},
+    {id:2,icon:'🧠',color:'#a855f7',title:'Pool Intelligence',sub:'Casual vs Sharp Pools',content:[
+      {h:'Casual pools',b:'Bias toward seeds and brand names. Underweight analytics and true strength. Strategy: target underseeded strong teams, exploit mis-seeding and public perception. This is where EvanMiya\'s 69% further-advance rate for underseeded teams is most actionable.'},
+      {h:'Sharp pools',b:'Participants know the same "value" teams. Analytics darlings become overowned. Strategy shift: some "good picks" become bad due to ownership. May need to go all-in on a trendy team (full leverage) or fade them entirely.'},
+      {h:'Key insight',b:'A team can be a great pick in a casual pool and a bad pick in a sharp pool. Ownership context matters more than team quality. Always assess who else is in your pool before finalizing picks.'},
+    ]},
+    {id:3,icon:'🚨',color:'#ef4444',title:'Injury Layer',sub:'Fragility Translation',content:[
+      {h:'Injuries = volatility, not just downgrade',b:'Don\'t just note injuries — translate them into: reduced ceiling, reduced depth, increased volatility. A depleted team can still win early rounds but will likely crack under tournament pressure in R2/S16.'},
+      {h:'High-impact situations to flag',b:'Missing primary guard (ball-handling, spacing), loss of key rotation player, thin teams becoming thinner. These teams should be downgraded or treated as high-variance picks — useful for upset picks but dangerous for deep-run investments.'},
+      {h:'2026 injury carnage list',b:'Michigan: Cason ACL torn (183rd TO rate exposed). Texas Tech: Toppin OUT (multiple injuries). UNC: Wilson OUT (VCU upset risk spiked). Louisville: Brown hurt (rotation thinned). BYU: Saunders OUT (lowest 6-seed win prob in field). Alabama: Holloway removed from campus.'},
+    ]},
+    {id:4,icon:'📈',color:'#fbbf24',title:'Seed Strength Trend',sub:'2026 Structural Pattern',content:[
+      {h:'Top seeds are stronger than usual',b:'Current structural trend: top seeds are stronger, lower seeds (12–16) are weaker than historical average. Likely causes: talent consolidation via transfer portal and NIL deals pushing elite players to power programs.'},
+      {h:'Implications for bracket strategy',b:'Fewer true Cinderella runs this year. Chalk performs better than historical average. Random upset hunting is even less valuable in 2026. But EvanMiya\'s flagged underseeded teams (who are actually strong) remain high-value.'},
+      {h:'2026 stat: 52% chance all 1–4 seeds advance R1',b:'EvanMiya models suggest the highest probability ever of chalk R1 survival. Concentrate your upset budget on the handful of games with genuine model-backed edge, not historical seed frequencies.'},
+    ]},
+    {id:5,icon:'⚖️',color:'#f97316',title:'Team Profiles',sub:'Underrated vs Overrated',content:[
+      {h:'Underrated profile (target these)',b:'Strong efficiency metrics. Underseeded vs actual talent level. Good recent form. Balanced offense + defense. Favorable path. Examples: Vanderbilt (beat Florida in SEC tourney, should be a 4), St. John\'s (BARTHAG .9413 = better than their 5-seed implies).'},
+      {h:'Overrated profile (avoid/fade)',b:'High seed but weaker underlying metrics. Name-brand inflation (Kentucky, Gonzaga, UConn). Poor recent form. Injury issues. Inconsistent performance in quality games. Houston champion is the 2026 poster child — high ownership relative to actual model strength.'},
+    ]},
+    {id:6,icon:'🏀',color:'#06b6d4',title:'Play Style Insights',sub:'How Teams Win (and Lose)',content:[
+      {h:'Offense vs defense lean',b:'Offense is more stable and predictive than defense. Defensive metrics contain more variance, especially 3PT defense which regresses quickly. Slight preference for offensively strong teams — but elite title contenders still need balance (Trapezoid of Excellence: Top-40 offense + Top-25 defense).'},
+      {h:'Three-point variance',b:'High 3PT-volume teams = high variance. Can beat anyone or lose early. Good for underdog upset paths (Santa Clara), risky for consistent deep advancement. Don\'t pick a 3PT-dependent team as your champion unless they have elite efficiency metrics backing it up.'},
+      {h:'Depth: measure it correctly',b:'Do NOT use: bench points or raw bench minutes. Instead measure: minutes concentration, drop-off after starters, foul-trouble exposure, number of reliable creators. EvanMiya\'s BPR (Box Plus/Minus Rating) is the best single proxy — higher = better depth.'},
+    ]},
+    {id:7,icon:'🗺️',color:'#84cc16',title:'Regional Strategy',sub:'Chalk Regions vs Chaos',content:[
+      {h:'Identify region types before building',b:'Some regions = stable (top seed heavy, path is predictable). Some regions = chaos (multiple viable deep paths). Approach: identify 1–2 "chalk regions" to go safe, identify 1 "leverage region" to differentiate. Avoid forcing chaos across the entire bracket.'},
+      {h:'2026 regional read',b:'East/West: Relatively stable — Duke and Arizona have dominant paths. South: Moderate chaos — Florida vulnerable (lost to Vandy), Illinois dark horse. Midwest: Most volatile — Michigan injured, Iowa State TO-machine, multiple injury flags on 4/5/6 seeds.'},
+    ]},
+    {id:8,icon:'🏆',color:'#d97706',title:'Champion Strategy',sub:'Integrity vs Game Theory',content:[
+      {h:'Two-layer thinking',b:'"Bracket of integrity": who is most likely to win. "Game theory champion": who gives best value vs. ownership. The best champion pick combines both — strong enough to actually win, underowned enough to pay off big when they do.'},
+      {h:'Champion archetypes by pool size',b:'Small pools: lean best team (Duke or Michigan). Large pools: consider underowned contenders. Ideal: top-tier team with slightly suppressed ownership. Strong metrics but tough path (reduces popularity). Analytics darlings in casual pools. 2026 examples: Arizona (+5% leverage), Iowa State (dark horse), Illinois (exotic 500+ play).'},
+    ]},
+    {id:9,icon:'⛺',color:'#ec4899',title:'Survivor Strategy',sub:'2026 Playbook',content:[
+      {h:'Core mistake: playing to survive instead of to win',b:'Treating survivor pool as "just don\'t lose" = wrong framework. Think about: preserving future value (don\'t burn elite teams early), understanding pick popularity (avoid popular teams even if they\'re likely to win), and planning your full bracket path before game 1.'},
+      {h:'Rounds 1–2: Use mid-tier favorites',b:'Avoid burning top seeds (Michigan, Duke, Arizona) in Round 1. Use 4–6 seeds with clear advantages. Avoid extremely popular picks even if likely to win. 2026 picks: Nebraska (4-South, clear path), Virginia (3-Midwest, elite defense), Iowa State (2-Midwest, strong vs weak Midwest bracket bottom).'},
+      {h:'Sweet 16+: Deploy your monsters',b:'This is when you use Michigan, Duke, Arizona — when the field has thinned and everyone else has already played their premium cards. Fewer games means ownership concentrates, creating better leverage opportunities. Multiple entries: diversify your late-round premium picks so one portfolio benefits regardless of which elite team survives.'},
+      {h:'2026 leverage plays for survivor',b:'Rounds 1–2: Akron (Toppin OUT, use TT\'s spot instead), VCU (Wilson injury, use UNC\'s Round 2 spot), Iowa (Iowa vs Clemson — use Iowa in a round where many play Clemson). Preserve: Michigan, Duke, Arizona for the stretch run.'},
+    ]},
+  ];
+
+  // Top 5 Predictive Metrics
+  const metrics=[
+    {rank:1,icon:'📐',color:'#22c55e',name:'EvanMiya Underseeded Advance Rate',stat:'69% further',desc:'13 flagged teams advance 69% further than seed-peers historically. This is the single highest-edge signal in the model. In 2026: St. John\'s, Vanderbilt, Tennessee, Louisville, Ohio State, Hofstra are all flagged.',action:'Pick at least 3 underseeded teams to advance 1+ rounds further than their seed suggests.'},
+    {rank:2,icon:'🧬',color:'#3b82f6',name:'AEM Record Depth (Dalton_Kates)',stat:'8 teams 30+ AEM',desc:'2026 has the most teams with AEM 30+ ever recorded — meaning the field is exceptionally deep. This makes early upsets less predictable and rewards teams with superior depth over those relying on star power.',action:'Weight EvanMiya BPR (Box Plus/Minus) when evaluating depth. Yaxel Lendeborg (13.38), Boozer (15.0), Braden Smith (11.30) = real separation from backups.'},
+    {rank:3,icon:'📊',color:'#f97316',name:'KenPom Efficiency Gaps',stat:'+11 to +15 spots',desc:'When KenPom ranks a team significantly higher than their seeding (10+ spots), historical model accuracy is highest. Iowa is +11 over Clemson. Santa Clara is top-25 KenPom offense. These gaps are most reliable in the 7–12 seed range.',action:'Find games where the "weaker" seed has a KenPom gap of +8 or more. These are your highest-conviction upset plays.'},
+    {rank:4,icon:'🎲',color:'#a855f7',name:'1 Million Simulations',stat:'~47% Santa Clara',desc:'@amock419 (The Athletic) runs 1M bracket simulations. Notable 2026 results: Santa Clara 47% model win probability vs ~30% public picks (+17% leverage). Pool-size champion plays: Florida/Houston/Iowa State/Purdue for large pools, Illinois/Arizona for very large.',action:'Cross-reference EvanMiya single-game probabilities with simulation outputs. When both agree, conviction is maximum.'},
+    {rank:5,icon:'💊',color:'#ef4444',name:'Injury-Adjusted Title Probabilities',stat:'Up to -8% swing',desc:'EvanMiya re-runs title probabilities adjusting for confirmed injuries. Cason ACL drops Michigan\'s ceiling. Toppin OUT weakens TT\'s defensive anchor. These adjustments can swing title probability by 5–8%, which is significant when leverage differences are measured in single digits.',action:'Never finalize deep picks for Michigan, Texas Tech, UNC, BYU, Louisville, or Alabama without checking the latest injury status.'},
+  ];
+
+  // Survivor team grid
+  const survivorGrid=[
+    {round:'R1 (Mar 20–21)',use:['Nebraska','Virginia','Iowa State','Iowa'],save:['Michigan','Duke','Arizona','Florida'],notes:'Use 4–6 seeds with clean paths. Never play your four premium teams before Round 2.'},
+    {round:'R2 (Mar 22–23)',use:['Michigan St','Arizona','Florida','Illinois'],save:['Michigan','Duke'],notes:'Start deploying 2nd-tier elites. Keep Duke and Michigan for the final stretch.'},
+    {round:'S16 (Mar 27–28)',use:['Duke','Michigan'],save:['Arizona (if survived)'],notes:'Now you can use your biggest names. Ownership has thinned and your edge is maximized.'},
+    {round:'E8+ (Mar 29–30)',use:['Arizona','Iowa State (dark horse)'],save:[],notes:'Go for broke. Any remaining premium teams should be deployed. Max leverage plays only.'},
+  ];
+
+  return(
+    <div style={{display:'flex',flexDirection:'column',gap:24}}>
+      {/* Header */}
+      <div style={{background:'linear-gradient(135deg,#1a0630,#0d1423)',border:'1px solid #6d28d944',borderRadius:16,padding:'20px 24px'}}>
+        <div style={{fontSize:10,color:'#a855f7',letterSpacing:2,textTransform:'uppercase',fontWeight:700,marginBottom:6}}>POOL INTELLIGENCE ENGINE</div>
+        <div style={{fontSize:22,fontWeight:900,color:'#fff',marginBottom:6}}>Survivor & Bracket Pool Strategy</div>
+        <div style={{fontSize:13,color:'#94a3b8',lineHeight:1.6,maxWidth:700}}>10-chapter framework covering pool format optimization, contrarian leverage, injury translation, and the 2026 survivor playbook. Tap any chapter to expand.</div>
+      </div>
+
+      {/* Top 5 Predictive Metrics */}
+      <div>
+        <div style={{fontSize:11,color:'#4b5563',textTransform:'uppercase',letterSpacing:2,fontWeight:700,marginBottom:12}}>Top 5 Predictive Metrics — Ranked by Edge</div>
+        <div style={{display:'flex',flexDirection:'column',gap:8}}>
+          {metrics.map((m,i)=>(
+            <div key={i} style={{background:'#0f1923',border:`1px solid ${m.color}33`,borderRadius:12,padding:'14px 18px',display:'grid',gridTemplateColumns:'auto 1fr auto',gap:14,alignItems:'start'}}>
+              <div style={{background:m.color+'22',border:`1px solid ${m.color}44`,borderRadius:10,width:40,height:40,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                <span style={{fontSize:18}}>{m.icon}</span>
+              </div>
+              <div>
+                <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:4}}>
+                  <span style={{fontSize:9,fontWeight:800,color:m.color,background:m.color+'22',padding:'2px 8px',borderRadius:10,letterSpacing:1}}>#{m.rank} METRIC</span>
+                  <span style={{fontSize:14,fontWeight:700,color:'#e2e8f0'}}>{m.name}</span>
+                </div>
+                <div style={{fontSize:11,color:'#6b7280',lineHeight:1.5,marginBottom:6}}>{m.desc}</div>
+                <div style={{fontSize:11,color:m.color,background:m.color+'11',padding:'6px 10px',borderRadius:6,lineHeight:1.4}}><span style={{fontWeight:700}}>→ Action: </span>{m.action}</div>
+              </div>
+              <div style={{background:m.color+'22',border:`1px solid ${m.color}`,borderRadius:8,padding:'6px 12px',textAlign:'center',flexShrink:0}}>
+                <div style={{fontSize:12,fontWeight:800,color:m.color,whiteSpace:'nowrap'}}>{m.stat}</div>
+                <div style={{fontSize:9,color:'#4b5563'}}>key stat</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Survivor Round Grid */}
+      <div>
+        <div style={{fontSize:11,color:'#4b5563',textTransform:'uppercase',letterSpacing:2,fontWeight:700,marginBottom:12}}>2026 Survivor Pool — Round-by-Round Team Value Grid</div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(300px,1fr))',gap:12}}>
+          {survivorGrid.map((row,i)=>(
+            <div key={i} style={{background:'#0f1923',border:'1px solid #1a2035',borderRadius:12,padding:'14px 16px'}}>
+              <div style={{fontSize:12,fontWeight:700,color:'#f97316',marginBottom:10}}>{row.round}</div>
+              <div style={{marginBottom:8}}>
+                <div style={{fontSize:9,color:'#22c55e',textTransform:'uppercase',letterSpacing:1,fontWeight:700,marginBottom:4}}>✅ Use These</div>
+                <div style={{display:'flex',flexWrap:'wrap',gap:4}}>
+                  {row.use.map((t,j)=><span key={j} style={{fontSize:11,background:'#22c55e22',border:'1px solid #22c55e44',borderRadius:6,padding:'2px 8px',color:'#86efac'}}>{t}</span>)}
+                </div>
+              </div>
+              <div style={{marginBottom:8}}>
+                <div style={{fontSize:9,color:'#ef4444',textTransform:'uppercase',letterSpacing:1,fontWeight:700,marginBottom:4}}>🔒 Save These</div>
+                <div style={{display:'flex',flexWrap:'wrap',gap:4}}>
+                  {row.save.length>0?row.save.map((t,j)=><span key={j} style={{fontSize:11,background:'#ef444422',border:'1px solid #ef444444',borderRadius:6,padding:'2px 8px',color:'#fca5a5'}}>{t}</span>):<span style={{fontSize:11,color:'#374151'}}>—</span>}
+                </div>
+              </div>
+              <div style={{fontSize:10,color:'#4b5563',borderTop:'1px solid #1a2035',paddingTop:8,lineHeight:1.4}}>{row.notes}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 10 Chapter Framework */}
+      <div>
+        <div style={{fontSize:11,color:'#4b5563',textTransform:'uppercase',letterSpacing:2,fontWeight:700,marginBottom:12}}>10-Chapter Pool Intelligence Framework</div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(280px,1fr))',gap:10}}>
+          {chapters.map((ch)=>(
+            <div key={ch.id} style={{background:'#0f1923',border:`1px solid ${chapter===ch.id?ch.color:ch.color+'33'}`,borderRadius:12,overflow:'hidden',transition:'all .15s',cursor:'pointer'}} onClick={()=>setChapter(chapter===ch.id?null:ch.id)}>
+              <div style={{padding:'14px 16px',display:'flex',alignItems:'center',gap:10}}>
+                <div style={{width:36,height:36,background:ch.color+'22',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center',fontSize:18,flexShrink:0}}>{ch.icon}</div>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:13,fontWeight:700,color:'#e2e8f0'}}>{ch.title}</div>
+                  <div style={{fontSize:10,color:'#4b5563'}}>{ch.sub}</div>
+                </div>
+                <span style={{color:chapter===ch.id?ch.color:'#374151',fontSize:14,transition:'transform .15s',transform:chapter===ch.id?'rotate(180deg)':'rotate(0deg)',display:'inline-block'}}>▼</span>
+              </div>
+              {chapter===ch.id&&(
+                <div style={{borderTop:`1px solid ${ch.color}33`,padding:'0 16px 16px',display:'flex',flexDirection:'column',gap:10,marginTop:4}}>
+                  {ch.content.map((item,j)=>(
+                    <div key={j} style={{paddingTop:10,borderTop:j>0?'1px solid #1a2035':'none'}}>
+                      <div style={{fontSize:11,fontWeight:700,color:ch.color,marginBottom:4}}>{item.h}</div>
+                      <div style={{fontSize:11,color:'#6b7280',lineHeight:1.55}}>{item.b}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Multiple Brackets Section */}
+      <div>
+        <div style={{fontSize:11,color:'#4b5563',textTransform:'uppercase',letterSpacing:2,fontWeight:700,marginBottom:12}}>Multiple Brackets in the Same Pool — Strategy Guide</div>
+        <div style={{background:'linear-gradient(135deg,#0d1a2e,#0f1923)',border:'1px solid #3b82f644',borderRadius:16,padding:'20px 24px',marginBottom:12}}>
+          <div style={{fontSize:13,fontWeight:700,color:'#3b82f6',marginBottom:6}}>📋 The Core Concept: Portfolio Bracketing</div>
+          <div style={{fontSize:12,color:'#94a3b8',lineHeight:1.7}}>Submitting multiple brackets is the most underutilized edge in pool competition. Instead of optimizing one bracket, you build a <span style={{color:'#3b82f6',fontWeight:600}}>portfolio of brackets</span> that collectively cover more probability mass than any single entry can. Think of it like owning diversified stock positions — you're not betting everything on one outcome.</div>
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(300px,1fr))',gap:12,marginBottom:16}}>
+          {[
+            {icon:'🏗️',color:'#22c55e',title:'The Anchor + Contrarian Split',body:'Build one "anchor" bracket (best-probability chalk) and one or more "contrarian" brackets with high-leverage champion picks. Example: Bracket A = Duke champion (chalk), Bracket B = Arizona champion (+5% leverage), Bracket C = Illinois champion (exotic). If either B or C hits, you win outright. If neither hits, Bracket A is still competitive.',tag:'Best for medium/large pools'},
+            {icon:'🎲',color:'#f97316',title:'Champion Diversification Rule',body:'Never submit two brackets with the same champion. The entire point of multiple entries is to cover different champion outcomes. Aim to have your portfolio cover at least 40–50% of all probable championship paths. With 3 entries: Michigan + Arizona + Illinois covers ~48% of EvanMiya probability mass.',tag:'The #1 rule of multi-bracket strategy'},
+            {icon:'🔀',color:'#a855f7',title:'Vary the Final Four, Not Just the Champion',body:'Beyond champion, vary at least 2 Final Four teams per bracket. This ensures your brackets diverge meaningfully after the second weekend. Brackets that differ only in R1 upsets but share the same Final Four are essentially correlated — they win or lose together, defeating the purpose of multiple entries.',tag:'Diversify deep, not shallow'},
+            {icon:'📐',color:'#fbbf24',title:'The Kelly Criterion for Brackets',body:'Weight your entries toward your highest-confidence champion picks. If you have 5 brackets: allocate 2 to your top pick (highest EV), 2 to second-best, and 1 to an exotic. Don\'t spread equally across 5 random champions — concentrate where model + leverage agree. The 2026 optimal split: 2× Arizona, 2× Michigan, 1× Illinois.',tag:'2026 optimal 5-entry split'},
+            {icon:'🎯',color:'#ef4444',title:'Early Round Correlation Warning',body:'A common mistake: submitting 3 brackets that all pick the same 8 R1 upsets. If those upsets don\'t hit (which is likely), all 3 brackets die together. Instead, vary your R1 upset picks across entries. Have 2–3 different upset profiles so at least one entry survives most realistic R1 outcomes.',tag:'Don\'t let upsets kill your whole portfolio'},
+            {icon:'💡',color:'#06b6d4',title:'Free Roll Entries (High Variance Bracket)',body:'If your pool allows unlimited entries, consider one completely "free roll" entry: take a 3–5 seed champion (e.g., Iowa State or Illinois), pick 4–5 R1 upsets, and maximize leverage throughout. This entry will rarely cash but gives massive upside in a chaotic year. 2026 is a chaotic-friendly year with 6+ injury flags.',tag:'One high-variance entry per pool'},
+          ].map((card,i)=>(
+            <div key={i} style={{background:'#0f1923',border:`1px solid ${card.color}33`,borderRadius:12,padding:'14px 16px'}}>
+              <div style={{display:'flex',gap:10,marginBottom:8}}>
+                <span style={{fontSize:20,flexShrink:0}}>{card.icon}</span>
+                <div>
+                  <div style={{fontSize:12,fontWeight:700,color:card.color,marginBottom:2}}>{card.title}</div>
+                  <div style={{fontSize:9,color:card.color+'88',background:card.color+'11',padding:'2px 6px',borderRadius:6,display:'inline-block'}}>{card.tag}</div>
+                </div>
+              </div>
+              <div style={{fontSize:11,color:'#6b7280',lineHeight:1.55}}>{card.body}</div>
+            </div>
+          ))}
+        </div>
+        {/* 2026 recommended multi-bracket lineup */}
+        <div style={{background:'#0f1923',border:'1px solid #f97316',borderRadius:12,padding:'16px 20px'}}>
+          <div style={{fontSize:11,color:'#f97316',textTransform:'uppercase',letterSpacing:1,fontWeight:700,marginBottom:12}}>2026 Recommended 3-Entry Portfolio</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12}}>
+            {[
+              {entry:'Entry A',label:'Chalk Anchor',color:'#22c55e',champ:'Duke',ff:['Duke','Arizona','Houston','Michigan'],upsets:['Iowa>Clemson','VCU>UNC'],desc:'Highest median finish. Will cash in most scenarios. No variance — just model accuracy.'},
+              {entry:'Entry B',label:'Leverage Play',color:'#3b82f6',champ:'Arizona',ff:['Arizona','Iowa State','Illinois','Duke'],upsets:['Akron>TX Tech','Iowa>Clemson','VCU>UNC','Santa Clara>Kentucky'],desc:'+5% leverage on champion. Differentiates in the second weekend. Good for mid-large pools.'},
+              {entry:'Entry C',label:'Exotic Bomb',color:'#a855f7',champ:'Illinois',ff:['Duke','Arizona','Iowa State','Illinois'],upsets:['Akron>TX Tech','VCU>UNC','Santa Clara>Kentucky','S. Florida>Louisville','Iowa>Clemson'],desc:'Wins first place outright in 500+ pools if Illinois runs. High-variance but massive payout upside.'},
+            ].map((e,i)=>(
+              <div key={i} style={{background:'#0b0f18',borderRadius:10,padding:'12px 14px',border:`1px solid ${e.color}44`}}>
+                <div style={{fontSize:9,color:e.color,textTransform:'uppercase',letterSpacing:1,fontWeight:700}}>{e.entry} — {e.label}</div>
+                <div style={{fontSize:18,fontWeight:900,color:e.color,margin:'6px 0'}}>{e.champ}</div>
+                <div style={{fontSize:10,color:'#4b5563',marginBottom:6}}>Final Four: {e.ff.join(' · ')}</div>
+                <div style={{marginBottom:8}}>
+                  {e.upsets.map((u,j)=><div key={j} style={{fontSize:10,color:'#94a3b8',marginBottom:2}}>★ {u}</div>)}
+                </div>
+                <div style={{fontSize:10,color:'#4b5563',lineHeight:1.4,borderTop:'1px solid #1a2035',paddingTop:6}}>{e.desc}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Final synthesis callout */}
+      <div style={{background:'linear-gradient(135deg,#0f2318,#0f1923)',border:'1px solid #22c55e44',borderRadius:12,padding:'16px 20px'}}>
+        <div style={{fontSize:10,color:'#22c55e',letterSpacing:2,textTransform:'uppercase',fontWeight:700,marginBottom:8}}>Final Synthesis</div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:12,fontSize:12,color:'#94a3b8',lineHeight:1.6}}>
+          <div style={{borderLeft:'2px solid #22c55e',paddingLeft:10}}><span style={{color:'#22c55e',fontWeight:700}}>Winning brackets</span> are built on correct late-round structure, selective contrarianism, and understanding ownership — not just probabilities.</div>
+          <div style={{borderLeft:'2px solid #f97316',paddingLeft:10}}><span style={{color:'#f97316',fontWeight:700}}>Most players</span> overvalue early chaos, undervalue late-round leverage, and completely ignore ownership dynamics. That gap is the edge.</div>
+          <div style={{borderLeft:'2px solid #a855f7',paddingLeft:10}}><span style={{color:'#a855f7',fontWeight:700}}>2026 edge</span>: 69% underseeded advance rate + record AEM depth + 6 major injury flags = more inefficiency in public picks than any recent tournament.</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+function App(){
+  const[tab,setTab]=useState('dashboard');
+  const[region,setRegion]=useState('East');
+  // Persist picks to localStorage so bracket survives page refresh
+  const[picks,setPicks]=useState(()=>{
+    try{ const s=localStorage.getItem('mm26_picks_v1'); return s?JSON.parse(s):{}; }
+    catch(e){ return {}; }
+  });
+  useEffect(()=>{
+    try{ localStorage.setItem('mm26_picks_v1',JSON.stringify(picks)); }
+    catch(e){}
+  },[picks]);
+  // Central pick setter: applies change then prunes any now-invalid downstream picks
+  const makePick=(key,team)=>setPicks(p=>pruneInvalidPicks({...p,[key]:team}));
+  const champion=picks['champ']||null;
+
+  const TABS=[
+    ['dashboard','🏠 Dashboard'],
+    ['bracket','🏀 Bracket'],
+    ['strategy','🎯 Strategy'],
+    ['upsets','⚡ Upsets'],
+    ['analytics','📊 Analytics'],
+    ['card','🃏 My Card'],
+    ['survivor','⛺ Survivor'],
+  ];
+
+  return(
+    <div style={{minHeight:'100vh',background:'#0b0f1a'}}>
+      {/* Header */}
+      <div style={{background:'linear-gradient(135deg,#0f1923,#0b0f1a)',borderBottom:'1px solid #1a2035',padding:'14px 20px'}}>
+        <div style={{maxWidth:1400,margin:'0 auto',display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8}}>
+          <div>
+            <div style={{fontSize:10,color:'#f97316',fontWeight:700,letterSpacing:2,textTransform:'uppercase'}}>2026 NCAA Tournament</div>
+            <div style={{fontSize:22,fontWeight:900,color:'#fff',letterSpacing:-0.5}}>March Madness Intelligence Engine</div>
+            <div style={{fontSize:10,color:'#374151',marginTop:1}}>KenPom · EvanMiya · T-Rank · DraftKings · @EvanMiya · @ArkansasQuant · @PlusEV · @haslametrics · Updated Mar 17, 2026</div>
+          </div>
+          {champion&&(
+            <div style={{background:'linear-gradient(135deg,#78350f,#92400e)',border:'1px solid #d97706',borderRadius:8,padding:'8px 16px',textAlign:'center'}}>
+              <div style={{fontSize:9,color:'#fbbf24',letterSpacing:1,textTransform:'uppercase'}}>Your Champion</div>
+              <div style={{fontSize:18,fontWeight:900,color:'#fde68a'}}>{champion}</div>
+              {T[champion]&&<div style={{fontSize:10,color:'#d97706'}}>{T[champion].champ}% EvanMiya</div>}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Tab Bar */}
+      <div style={{background:'#0d1220',borderBottom:'1px solid #1a2035',padding:'0 20px',overflowX:'auto'}}>
+        <div style={{maxWidth:1400,margin:'0 auto',display:'flex',gap:2,minWidth:'max-content'}}>
+          {TABS.map(([k,l])=>(
+            <button key={k} onClick={()=>setTab(k)} style={{background:'none',border:'none',padding:'11px 16px',color:tab===k?'#f97316':'#4b5563',borderBottom:tab===k?'2px solid #f97316':'2px solid transparent',fontWeight:tab===k?700:500,fontSize:13,transition:'all .12s',whiteSpace:'nowrap'}}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Bracket Region Tabs (only in bracket view) */}
+      {tab==='bracket'&&(
+        <div style={{background:'#0b0f18',borderBottom:'1px solid #1a2035',padding:'8px 20px'}}>
+          <div style={{maxWidth:1400,margin:'0 auto',display:'flex',gap:8,flexWrap:'wrap'}}>
+            {['East','West','South','Midwest','Final Four'].map(r=>{
+              const cs={East:'#3b82f6',West:'#a855f7',South:'#22c55e',Midwest:'#f97316','Final Four':'#fbbf24'};
+              const c=cs[r];
+              const e8=picks[`${r}-e8`];
+              return(
+                <button key={r} onClick={()=>setRegion(r)} style={{padding:'6px 14px',borderRadius:16,border:'1px solid',fontWeight:600,fontSize:12,transition:'all .12s',background:region===r?c:'transparent',borderColor:region===r?c:'#2d3f5a',color:region===r?'#fff':'#4b5563',display:'flex',alignItems:'center',gap:6}}>
+                  {r}
+                  {e8&&r!=='Final Four'&&<span style={{fontSize:10,color:region===r?'#ffffff99':'#374151',fontWeight:400}}>→ {e8}</span>}
+                </button>
+              );
+            })}
+            <button onClick={()=>{if(window.confirm('Clear all picks? This also clears your saved bracket.')){setPicks({});}}} style={{marginLeft:'auto',padding:'6px 12px',borderRadius:12,border:'1px solid #2d3f5a',background:'transparent',color:'#4b5563',fontSize:11}}>Reset bracket</button>
+          </div>
+        </div>
+      )}
+
+      {/* Content */}
+      <div style={{maxWidth:1400,margin:'0 auto',padding:'20px 16px'}}>
+        {tab==='dashboard' && <DashboardView/>}
+        {tab==='bracket'   && (region==='Final Four'?<FinalFourView picks={picks} makePick={makePick}/>:<RegionalBracket region={region} picks={picks} makePick={makePick}/>)}
+        {tab==='strategy'  && <StrategyView/>}
+        {tab==='upsets'    && <UpsetView/>}
+        {tab==='analytics' && <AnalyticsView/>}
+        {tab==='survivor'  && <SurvivorView/>}
+        {tab==='card'      && <CardView picks={picks}/>}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.render(<App/>, document.getElementById('root'));
+</script>
+</body>
+</html>
